@@ -5,7 +5,7 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import io.ktor.client.*
 import io.ktor.client.call.*
-import io.ktor.client.engine.cio.*
+import io.ktor.client.engine.okhttp.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
@@ -41,7 +41,7 @@ private data class GithubRelease(
 
 // Separate from the client used to talk to the Reserveo server — that one injects the
 // Basic-auth Authorization header via DefaultRequest, which must never be sent to GitHub.
-fun createGithubHttpClient(): HttpClient = HttpClient(CIO) {
+fun createGithubHttpClient(): HttpClient = HttpClient(OkHttp) {
     install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
 }
 

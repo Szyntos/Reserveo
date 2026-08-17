@@ -335,7 +335,7 @@ fun RuleGeneratorPage(
                                 snackbar.showSnackbar(s.ruleGeneratorSuccess(count))
                                 onDone()
                             } catch (e: Exception) {
-                                snackbar.showSnackbar(s.errorMsg(e.message ?: "?"))
+                                snackbar.showSnackbar(s.friendlyError(e))
                             }
                             generating = false
                         }

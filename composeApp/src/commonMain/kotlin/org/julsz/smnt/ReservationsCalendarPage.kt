@@ -231,7 +231,7 @@ fun ReservationsCalendarPage(
                 }
                 reservations = client.get("$BASE_URL/api/reservations?hotelId=${hotel.hotelId}").body()
             }
-        } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) } finally { if (showLoading) loading = false }
+        } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) } finally { if (showLoading) loading = false }
     }
 
     LaunchedEffect(hotel.hotelId) { loadData() }
@@ -469,7 +469,7 @@ fun ReservationsCalendarPage(
                                         ))
                                     }
                                     loadData(showLoading = false)
-                                } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+                                } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
                             }
                         }
                     },
@@ -539,7 +539,7 @@ fun ReservationsCalendarPage(
                         showNewDialog = false
                         prefillRoom = null; prefillCheckIn = ""; prefillCheckOut = ""
                         loadData(showLoading = false)
-                    } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+                    } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
                 }
             },
             onCreateGuest = { req ->
@@ -551,7 +551,7 @@ fun ReservationsCalendarPage(
                     guests = guests + created
                     created
                 } catch (e: Exception) {
-                    scope.launch { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+                    scope.launch { snackbar.showSnackbar(s.friendlyError(e)) }
                     null
                 }
             }
@@ -590,7 +590,7 @@ fun ReservationsCalendarPage(
                         showNewExternalDialog = false
                         prefillRoom = null; prefillCheckIn = ""; prefillCheckOut = ""
                         loadData(showLoading = false)
-                    } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+                    } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
                 }
             },
             onCreateGuest = { req ->
@@ -602,7 +602,7 @@ fun ReservationsCalendarPage(
                     guests = guests + created
                     created
                 } catch (e: Exception) {
-                    scope.launch { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+                    scope.launch { snackbar.showSnackbar(s.friendlyError(e)) }
                     null
                 }
             }
@@ -636,7 +636,7 @@ fun ReservationsCalendarPage(
                         }
                         editReservation = null
                         loadData(showLoading = false)
-                    } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+                    } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
                 }
             },
             onDelete = {
@@ -650,7 +650,7 @@ fun ReservationsCalendarPage(
                         reservations = reservations.filter { it.id != res.id }
                         editReservation = null
                         loadData(showLoading = false)
-                    } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+                    } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
                 }
             },
             onCreateGuest = { req ->
@@ -662,7 +662,7 @@ fun ReservationsCalendarPage(
                     guests = guests + created
                     created
                 } catch (e: Exception) {
-                    scope.launch { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+                    scope.launch { snackbar.showSnackbar(s.friendlyError(e)) }
                     null
                 }
             },
@@ -712,7 +712,7 @@ fun ReservationsCalendarPage(
                             ))
                         }
                         loadData(showLoading = false)
-                    } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+                    } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
                 }
             }
         )
@@ -748,7 +748,7 @@ fun ReservationsCalendarPage(
                         }
                         showBlockDialog = false
                         loadData(showLoading = false)
-                    } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+                    } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
                     finally { blockSubmitting = false }
                 }
             }
@@ -766,7 +766,7 @@ fun ReservationsCalendarPage(
                         client.delete("$BASE_URL/api/room-blocks/${block.id}")
                         editBlock = null
                         loadData(showLoading = false)
-                    } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+                    } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
                 }
             }
         )
@@ -789,7 +789,7 @@ fun ReservationsCalendarPage(
                             guests = guests.map { if (it.id == updated.id) updated else it }
                             editGuestRes = null
                             loadData(showLoading = false)
-                        } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+                        } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
                     }
                 }
             )
@@ -1490,7 +1490,7 @@ private fun ManagePaymentsDialog(
             val invoices = client.get("$BASE_URL/api/invoices?hotelId=${res.hotelId}").body<List<InvoiceDto>>()
             reservationInvoice = invoices.firstOrNull { it.reservationId == res.id }
         }
-        catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+        catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
         loading = false
     }
 
@@ -1632,7 +1632,7 @@ private fun ManagePaymentsDialog(
                                                 reload()
                                                 // Server reverts to pending if down payment coverage drops below the required amount.
                                                 onPaymentsChanged()
-                                            } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+                                            } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
                                         }
                                     },
                                     modifier = Modifier.size(28.dp)
@@ -1867,7 +1867,7 @@ private fun ManagePaymentsDialog(
                                 reload()
                                 // Server auto-confirms a pending down-payment reservation once paid covers it.
                                 onPaymentsChanged()
-                            } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+                            } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
                         }
                     },
                     enabled = canAdd,
@@ -2623,7 +2623,7 @@ private fun ReservationEditDialog(
                                                 client.delete("$BASE_URL/api/reservations/${existing.id}/price-adjustments/${adj.id}")
                                                 adjustments = adjustments.filter { it.id != adj.id }
                                                 onAdjustmentsChanged()
-                                            } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+                                            } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
                                         }
                                     }, modifier = Modifier.size(28.dp)) {
                                         Text("×", style = MaterialTheme.typography.labelLarge,
@@ -2663,7 +2663,7 @@ private fun ReservationEditDialog(
                                             adjustments = adjustments + created
                                             adjAmountInput = ""; adjDescInput = ""
                                             onAdjustmentsChanged()
-                                        } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+                                        } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
                                     }
                                 },
                                 enabled = adjAmountInput.toAmountOrNull() != null

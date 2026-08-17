@@ -585,7 +585,7 @@ private fun DashboardPage(client: HttpClient, hotel: UserHotelRoleDto, noShowAft
                 }
                 reservations = client.get("$BASE_URL/api/reservations?hotelId=${hotel.hotelId}").body()
             }
-        } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+        } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
         loading = false
     }
 
@@ -660,7 +660,7 @@ private fun DashboardPage(client: HttpClient, hotel: UserHotelRoleDto, noShowAft
                     ))
                 }
                 reload()
-            } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+            } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
         }
     }
 
@@ -1217,7 +1217,7 @@ private fun StatisticsPage(client: HttpClient, hotel: UserHotelRoleDto) {
             payouts      = client.get("$BASE_URL/api/channel-payouts?hotelId=${hotel.hotelId}").body()
             overrideList = client.get("$BASE_URL/api/channel-payout-overrides?hotelId=${hotel.hotelId}").body()
         } catch (e: Exception) {
-            snackbar.showSnackbar(s.errorMsg(e.message ?: "?"))
+            snackbar.showSnackbar(s.friendlyError(e))
         }
         loading = false
     }
@@ -2814,6 +2814,7 @@ private fun SettingsPage(
         ) {
             Text(s.settingsAppearance, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             HorizontalDivider()
+            var fontSliderValue by remember(fontScale) { mutableStateOf(fontScale) }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2821,14 +2822,15 @@ private fun SettingsPage(
             ) {
                 Text(s.settingsFontSize, style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "${(fontScale * 100).roundToInt()}%",
+                    "${(fontSliderValue * 100).roundToInt()}%",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Slider(
-                value = fontScale,
-                onValueChange = onFontScaleChange,
+                value = fontSliderValue,
+                onValueChange = { fontSliderValue = it },
+                onValueChangeFinished = { onFontScaleChange(fontSliderValue) },
                 valueRange = 0.75f..2.5f,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -2837,8 +2839,8 @@ private fun SettingsPage(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text("75%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("100%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("150%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("250%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             HorizontalDivider()

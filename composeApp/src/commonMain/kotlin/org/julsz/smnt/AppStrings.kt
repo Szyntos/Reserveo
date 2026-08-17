@@ -22,6 +22,7 @@ interface AppStrings {
     val select: String
     val change: String
     fun errorMsg(msg: String): String
+    fun connectionErrorMsg(): String
 
     // App / navigation
     val appName: String
@@ -503,6 +504,7 @@ object EnglishStrings : AppStrings {
     override val select = "Select"
     override val change = "Change"
     override fun errorMsg(msg: String) = "Error: $msg"
+    override fun connectionErrorMsg() = "Could not connect to the server. Check your connection and try again."
     override val appName = "Reserveo"
     override val navDashboard = "Dashboard"
     override val navReservations = "Reservations"
@@ -948,6 +950,7 @@ object PolishStrings : AppStrings {
     override val select = "Wybierz"
     override val change = "Zmień"
     override fun errorMsg(msg: String) = "Błąd: $msg"
+    override fun connectionErrorMsg() = "Nie można połączyć się z serwerem. Sprawdź połączenie i spróbuj ponownie."
     override val appName = "Reserveo"
     override val navDashboard = "Panel"
     override val navReservations = "Rezerwacje"
@@ -1417,3 +1420,13 @@ enum class AppLanguage(val strings: AppStrings, val displayName: String) {
 }
 
 val LocalStrings = compositionLocalOf<AppStrings> { EnglishStrings }
+
+// Network failures (timeouts, unreachable host, exhausted retries) get a dedicated, translated
+// message instead of the raw exception text — the technical message is confusing for reception
+// staff and, over HTTPS, exposes the server URL.
+fun AppStrings.friendlyError(e: Throwable): String {
+    val name = e::class.simpleName ?: ""
+    val looksLikeConnectionError = listOf("Timeout", "Connect", "IOException", "UnknownHost", "UnresolvedAddress")
+        .any { name.contains(it, ignoreCase = true) }
+    return if (looksLikeConnectionError) connectionErrorMsg() else errorMsg(e.message ?: "?")
+}

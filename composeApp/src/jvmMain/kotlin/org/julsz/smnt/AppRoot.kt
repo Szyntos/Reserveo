@@ -184,6 +184,15 @@ fun AppRoot() {
             install(DefaultRequest) {
                 AuthSession.basicAuthHeader?.let { header(HttpHeaders.Authorization, it) }
             }
+            install(HttpTimeout) {
+                connectTimeoutMillis = 15_000
+                requestTimeoutMillis = 30_000
+                socketTimeoutMillis = 30_000
+            }
+            install(HttpRequestRetry) {
+                retryOnExceptionOrServerErrors(maxRetries = 3)
+                exponentialDelay()
+            }
         }
     }
     DisposableEffect(Unit) { onDispose { client.close() } }

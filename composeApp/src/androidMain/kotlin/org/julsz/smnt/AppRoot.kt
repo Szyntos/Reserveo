@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import io.ktor.client.*
-import io.ktor.client.engine.cio.*
+import io.ktor.client.engine.okhttp.*
 import io.ktor.client.plugins.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
@@ -164,10 +164,19 @@ private val ReserveoLightColors = lightColorScheme(
 fun AppRoot() {
     val context = LocalContext.current
     val client = remember {
-        HttpClient(CIO) {
+        HttpClient(OkHttp) {
             install(ContentNegotiation) { json() }
             install(DefaultRequest) {
                 AuthSession.basicAuthHeader?.let { header(HttpHeaders.Authorization, it) }
+            }
+            install(HttpTimeout) {
+                connectTimeoutMillis = 15_000
+                requestTimeoutMillis = 30_000
+                socketTimeoutMillis = 30_000
+            }
+            install(HttpRequestRetry) {
+                retryOnExceptionOrServerErrors(maxRetries = 3)
+                exponentialDelay()
             }
         }
     }

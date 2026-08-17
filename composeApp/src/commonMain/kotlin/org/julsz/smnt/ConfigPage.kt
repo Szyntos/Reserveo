@@ -159,7 +159,7 @@ private fun InvoiceConfigPage(client: HttpClient, hotel: UserHotelRoleDto, onBac
             paymentMethod = dto.defaultPaymentMethod
             dueDays       = dto.defaultDueDays.toString()
         } catch (e: Exception) {
-            snackbar.showSnackbar(s.errorMsg(e.message ?: "?"))
+            snackbar.showSnackbar(s.friendlyError(e))
         }
         loading = false
     }
@@ -261,7 +261,7 @@ private fun InvoiceConfigPage(client: HttpClient, hotel: UserHotelRoleDto, onBac
                                         }
                                         snackbar.showSnackbar(s.savedLabel)
                                     } catch (e: Exception) {
-                                        snackbar.showSnackbar(s.errorMsg(e.message ?: "?"))
+                                        snackbar.showSnackbar(s.friendlyError(e))
                                     }
                                     saving = false
                                 }
@@ -303,7 +303,7 @@ private fun HolidaysConfigPage(client: HttpClient, hotel: UserHotelRoleDto, onBa
         try {
             holidays = client.get("$BASE_URL/api/holidays?hotelId=${hotel.hotelId}").body()
         } catch (e: Exception) {
-            snackbar.showSnackbar(s.errorMsg(e.message ?: "?"))
+            snackbar.showSnackbar(s.friendlyError(e))
         }
         loading = false
     }
@@ -371,7 +371,7 @@ private fun HolidaysConfigPage(client: HttpClient, hotel: UserHotelRoleDto, onBa
                                             holidays = (holidays + created).sortedBy { it.fromDate }
                                             newName = ""; newFromDate = ""; newToDate = ""
                                         } catch (e: Exception) {
-                                            snackbar.showSnackbar(s.errorMsg(e.message ?: "?"))
+                                            snackbar.showSnackbar(s.friendlyError(e))
                                         }
                                     }
                                 },
@@ -391,7 +391,7 @@ private fun HolidaysConfigPage(client: HttpClient, hotel: UserHotelRoleDto, onBa
                                         holidays = (holidays + response.holidays).sortedBy { it.fromDate }
                                         snackbar.showSnackbar(s.importCsvResult(response.imported))
                                     } catch (e: Exception) {
-                                        snackbar.showSnackbar(s.errorMsg(e.message ?: "?"))
+                                        snackbar.showSnackbar(s.friendlyError(e))
                                     }
                                 }
                             }) { Text(s.importCsvBtn) }
@@ -444,7 +444,7 @@ private fun HolidaysConfigPage(client: HttpClient, hotel: UserHotelRoleDto, onBa
                                                                 client.delete("$BASE_URL/api/holidays/${h.id}")
                                                                 holidays = holidays.filter { it.id != h.id }
                                                             } catch (e: Exception) {
-                                                                snackbar.showSnackbar(s.errorMsg(e.message ?: "?"))
+                                                                snackbar.showSnackbar(s.friendlyError(e))
                                                             }
                                                         }
                                                     },

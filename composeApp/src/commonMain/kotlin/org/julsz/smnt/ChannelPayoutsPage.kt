@@ -62,7 +62,7 @@ fun ChannelPayoutsPage(
             payouts      = client.get("$BASE_URL/api/channel-payouts?hotelId=${hotel.hotelId}").body()
             overrideList = client.get("$BASE_URL/api/channel-payout-overrides?hotelId=${hotel.hotelId}").body()
         } catch (e: Exception) {
-            snackbar.showSnackbar(s.errorMsg(e.message ?: "?"))
+            snackbar.showSnackbar(s.friendlyError(e))
         }
         loading = false
     }
@@ -84,7 +84,7 @@ fun ChannelPayoutsPage(
                     setBody(SetChannelPayoutOverrideRequest(year = target.year, month = target.monthValue))
                 }
                 reload()
-            } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+            } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
         }
     }
 
@@ -93,7 +93,7 @@ fun ChannelPayoutsPage(
             try {
                 client.delete("$BASE_URL/api/reservations/${res.id}/payout-override")
                 reload()
-            } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+            } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
         }
     }
 
@@ -154,7 +154,7 @@ fun ChannelPayoutsPage(
                                     client.delete("$BASE_URL/api/channel-payouts/$id")
                                     reload()
                                 } catch (e: Exception) {
-                                    snackbar.showSnackbar(s.errorMsg(e.message ?: "?"))
+                                    snackbar.showSnackbar(s.friendlyError(e))
                                 }
                             }
                         },
@@ -645,7 +645,7 @@ private fun ExcludeDialog(
                             }
                             onSaved()
                         } catch (e: Exception) {
-                            snackbar.showSnackbar(s.errorMsg(e.message ?: "?"))
+                            snackbar.showSnackbar(s.friendlyError(e))
                         }
                         saving = false
                     }
@@ -748,7 +748,7 @@ private fun PayoutDialog(
                             }
                             onSaved()
                         } catch (e: Exception) {
-                            snackbar.showSnackbar(s.errorMsg(e.message ?: "?"))
+                            snackbar.showSnackbar(s.friendlyError(e))
                         }
                         saving = false
                     }

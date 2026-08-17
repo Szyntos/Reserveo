@@ -64,7 +64,7 @@ actual fun InvoicePage(
             invoices        = client.get("$BASE_URL/api/invoices?hotelId=${hotel.hotelId}").body()
             reservations    = client.get("$BASE_URL/api/reservations?hotelId=${hotel.hotelId}").body()
             invoiceSettings = client.get("$BASE_URL/api/hotels/${hotel.hotelId}/invoice-settings").body()
-        } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+        } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
         loading = false
     }
 
@@ -152,7 +152,7 @@ actual fun InvoicePage(
                             client.delete("$BASE_URL/api/invoices/${inv.id}")
                             deleteTarget = null
                             reload()
-                        } catch (e: Exception) { snackbar.showSnackbar(s.errorMsg(e.message ?: "?")) }
+                        } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
                     }
                 }) { Text(s.delete, color = MaterialTheme.colorScheme.error) }
             },
@@ -511,7 +511,7 @@ private fun CreateInvoiceDialog(
                                     }.body()
                                     onCreate(created)
                                 } catch (e: Exception) {
-                                    snackbar.showSnackbar(s.errorMsg(e.message ?: "?"))
+                                    snackbar.showSnackbar(s.friendlyError(e))
                                 }
                                 submitting = false
                             }
@@ -1041,7 +1041,7 @@ private fun EditInvoiceDialog(
                                     }.body()
                                     onSaved(updated)
                                 } catch (e: Exception) {
-                                    snackbar.showSnackbar(s.errorMsg(e.message ?: "?"))
+                                    snackbar.showSnackbar(s.friendlyError(e))
                                 }
                                 submitting = false
                             }
