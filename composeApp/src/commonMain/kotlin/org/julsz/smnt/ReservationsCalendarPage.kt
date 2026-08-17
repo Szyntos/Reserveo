@@ -642,7 +642,11 @@ fun ReservationsCalendarPage(
             onDelete = {
                 scope.launch {
                     try {
-                        client.delete("$BASE_URL/api/reservations/${res.id}")
+                        val response = client.delete("$BASE_URL/api/reservations/${res.id}")
+                        if (!response.status.isSuccess()) {
+                            snackbar.showSnackbar(s.serverError(response.status))
+                            return@launch
+                        }
                         reservations = reservations.filter { it.id != res.id }
                         editReservation = null
                         loadData(showLoading = false)

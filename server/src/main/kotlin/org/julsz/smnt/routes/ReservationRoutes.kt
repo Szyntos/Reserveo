@@ -17,6 +17,7 @@ import org.julsz.smnt.auth.requireHotelManager
 import org.julsz.smnt.db.ChannelPayoutOverrides
 import org.julsz.smnt.db.Guests
 import org.julsz.smnt.db.Hotels
+import org.julsz.smnt.db.Invoices
 import org.julsz.smnt.db.Payments
 import org.julsz.smnt.db.ReservationPriceAdjustments
 import org.julsz.smnt.db.ReservationPriceSegments
@@ -69,6 +70,8 @@ fun Route.reservationRoutes() {
             ?: return@delete call.respond(HttpStatusCode.NotFound)
         if (!call.requireHotelManager(hotelId)) return@delete
         transaction {
+            // Invoices are legal records — unlink rather than delete so they survive the reservation.
+            Invoices.update({ Invoices.reservationId eq id }) { it[reservationId] = null }
             ReservationPriceAdjustments.deleteWhere { ReservationPriceAdjustments.reservationId eq id }
             ReservationPriceSegments.deleteWhere { ReservationPriceSegments.reservationId eq id }
             Payments.deleteWhere { Payments.reservationId eq id }
