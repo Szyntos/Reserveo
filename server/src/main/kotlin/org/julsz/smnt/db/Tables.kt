@@ -31,6 +31,7 @@ object Rooms : Table("rooms") {
     val maxGuests   = integer("max_guests")
     val description = text("description").nullable()
     val archivedAt  = datetime("archived_at").nullable()
+    val housekeeping = varchar("housekeeping", 20).default("clean")
     override val primaryKey = PrimaryKey(id)
 }
 

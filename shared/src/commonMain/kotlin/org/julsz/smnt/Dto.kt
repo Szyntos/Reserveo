@@ -24,6 +24,9 @@ data class RoomDto(
     val floor: Int?,
     val maxGuests: Int,
     val status: String,
+    // Housekeeping state, stored on the room (not derived): "clean" | "dirty".
+    // A checkout flips it to "dirty"; staff mark it "clean" once serviced.
+    val housekeeping: String = "clean",
     val description: String?,
     val tags: List<String> = emptyList(),
     val archivedAt: String?
@@ -131,6 +134,11 @@ data class UpdateRoomRequest(
     val maxGuests: Int,
     val description: String? = null,
     val tags: List<String> = emptyList()
+)
+
+@Serializable
+data class UpdateHousekeepingRequest(
+    val status: String   // "clean" | "dirty"
 )
 
 @Serializable

@@ -172,6 +172,8 @@ interface AppStrings {
     val departed: String
     val noArrivalsToday: String
     val noDeparturesToday: String
+    val undoCheckIn: String
+    val undoCheckOut: String
     fun roomShort(number: String): String
 
     // Reservations page
@@ -399,6 +401,20 @@ interface AppStrings {
     val noOverdueCheckIns: String
     val overdueCheckOuts: String
     val noOverdueCheckOuts: String
+
+    // Dashboard — housekeeping panel
+    val housekeeping: String
+    val housekeepingToClean: String
+    val hkClean: String
+    val hkDirty: String
+    val hkOccupied: String
+    val hkBlocked: String
+    val hkArrivalToday: String
+    val hkDepartureToday: String
+    val hkMarkClean: String
+    val hkMarkDirty: String
+    val hkNeedsCleanBeforeArrival: String
+    val hkAllClean: String
 
     // Invoice page
     // Invoice config (settings in Config page)
@@ -640,6 +656,8 @@ object EnglishStrings : AppStrings {
     override val departed = "Departed"
     override val noArrivalsToday = "No arrivals today"
     override val noDeparturesToday = "No departures today"
+    override val undoCheckIn = "Undo check-in"
+    override val undoCheckOut = "Undo check-out"
     override fun roomShort(number: String) = "Room $number"
     override val reservationsTitle = "Reservations"
     override val viewCalendar = "Calendar"
@@ -847,6 +865,18 @@ object EnglishStrings : AppStrings {
     override val noOverdueCheckIns = "No overdue check-ins"
     override val overdueCheckOuts   = "Overdue Check-outs"
     override val noOverdueCheckOuts = "No overdue check-outs"
+    override val housekeeping                 = "Housekeeping"
+    override val housekeepingToClean          = "to clean"
+    override val hkClean                      = "Clean"
+    override val hkDirty                      = "Dirty"
+    override val hkOccupied                   = "Occupied"
+    override val hkBlocked                    = "Blocked"
+    override val hkArrivalToday               = "Arrival today"
+    override val hkDepartureToday             = "Departure today"
+    override val hkMarkClean                  = "Mark clean"
+    override val hkMarkDirty                  = "Mark dirty"
+    override val hkNeedsCleanBeforeArrival    = "Clean before arrival"
+    override val hkAllClean                   = "All rooms clean"
     override val configInvoiceTitle        = "Invoice Settings"
     override val configInvoiceDesc        = "Configure default seller info for VAT invoices"
     override val invoiceConfigTitle       = "Invoice Settings"
@@ -1108,6 +1138,8 @@ object PolishStrings : AppStrings {
     override val departed = "Wyjechał"
     override val noArrivalsToday = "Brak przyjazdów"
     override val noDeparturesToday = "Brak wyjazdów"
+    override val undoCheckIn = "Cofnij zameldowanie"
+    override val undoCheckOut = "Cofnij wymeldowanie"
     override fun roomShort(number: String) = "Pokój $number"
     override val reservationsTitle = "Rezerwacje"
     override val viewCalendar = "Kalendarz"
@@ -1322,6 +1354,18 @@ object PolishStrings : AppStrings {
     override val noOverdueCheckIns = "Brak zaległych zameldowań"
     override val overdueCheckOuts   = "Zaległe wymeldowania"
     override val noOverdueCheckOuts = "Brak zaległych wymeldowań"
+    override val housekeeping                 = "Sprzątanie"
+    override val housekeepingToClean          = "do sprzątania"
+    override val hkClean                      = "Posprzątany"
+    override val hkDirty                      = "Do sprzątania"
+    override val hkOccupied                   = "Zajęty"
+    override val hkBlocked                    = "Zablokowany"
+    override val hkArrivalToday               = "Przyjazd dziś"
+    override val hkDepartureToday             = "Wyjazd dziś"
+    override val hkMarkClean                  = "Oznacz posprzątany"
+    override val hkMarkDirty                  = "Oznacz do sprzątania"
+    override val hkNeedsCleanBeforeArrival    = "Posprzątać przed przyjazdem"
+    override val hkAllClean                   = "Wszystkie pokoje posprzątane"
     override val configInvoiceTitle        = "Ustawienia faktur"
     override val configInvoiceDesc        = "Skonfiguruj domyślne dane sprzedawcy do faktur"
     override val invoiceConfigTitle       = "Ustawienia faktur"

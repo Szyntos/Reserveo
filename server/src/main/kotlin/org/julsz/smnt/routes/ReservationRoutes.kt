@@ -244,6 +244,9 @@ private fun createReservation(req: CreateReservationRequest): ReservationDto = t
 }
 
 private fun updateReservation(id: Int, req: UpdateReservationRequest): ReservationDto = transaction {
+    val prevStatus = Reservations.selectAll().where { Reservations.id eq id }
+        .firstOrNull()?.get(Reservations.status)
+
     val existingAdjustments = ReservationPriceAdjustments.selectAll()
         .where { ReservationPriceAdjustments.reservationId eq id }
         .map { it[ReservationPriceAdjustments.amount].toDouble() }
@@ -268,6 +271,12 @@ private fun updateReservation(id: Int, req: UpdateReservationRequest): Reservati
         it[Reservations.requiresDownPayment] = req.requiresDownPayment
         it[Reservations.downPaymentAmount]   = req.downPaymentAmount?.let { v -> BigDecimal.valueOf(v) }
         it[Reservations.externalRef]         = req.externalRef
+    }
+
+    // A guest leaving marks the room for housekeeping. Only on the transition
+    // into checked_out, so re-saving an already-checked-out reservation is a no-op.
+    if (req.status == "checked_out" && prevStatus != "checked_out") {
+        Rooms.update({ Rooms.id eq req.roomId }) { it[Rooms.housekeeping] = "dirty" }
     }
 
     if (req.priceSegments.isNotEmpty()) {

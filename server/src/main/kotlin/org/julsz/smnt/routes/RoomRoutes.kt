@@ -9,8 +9,10 @@ import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.julsz.smnt.CreateRoomRequest
 import org.julsz.smnt.RoomDto
+import org.julsz.smnt.UpdateHousekeepingRequest
 import org.julsz.smnt.UpdateRoomRequest
 import org.julsz.smnt.auth.requireHotelAdmin
+import org.julsz.smnt.auth.requireHotelManager
 import org.julsz.smnt.auth.requireReadScope
 import org.julsz.smnt.db.Hotels
 import org.julsz.smnt.db.Reservations
@@ -43,6 +45,18 @@ fun Route.roomRoutes() {
         if (!call.requireHotelAdmin(hotelId)) return@put
         val req = call.receive<UpdateRoomRequest>()
         call.respond(updateRoom(id, req))
+    }
+
+    patch("/rooms/{id}/housekeeping") {
+        val id = call.parameters["id"]?.toIntOrNull()
+            ?: return@patch call.respond(HttpStatusCode.BadRequest, "Invalid room id")
+        val hotelId = roomHotelId(id)
+            ?: return@patch call.respond(HttpStatusCode.NotFound)
+        if (!call.requireHotelManager(hotelId)) return@patch
+        val req = call.receive<UpdateHousekeepingRequest>()
+        if (req.status !in setOf("clean", "dirty"))
+            return@patch call.respond(HttpStatusCode.BadRequest, "status must be 'clean' or 'dirty'")
+        call.respond(setHousekeeping(id, req.status))
     }
 
     patch("/rooms/{id}/archive") {
@@ -145,6 +159,7 @@ private fun createRoom(req: CreateRoomRequest): RoomDto = transaction {
         floor       = req.floor,
         maxGuests   = req.maxGuests,
         status      = "free",
+        housekeeping = "clean",
         description = req.description,
         tags        = req.tags,
         archivedAt  = null
@@ -179,6 +194,17 @@ private fun updateRoom(id: Int, req: UpdateRoomRequest): RoomDto = transaction {
 private fun setArchived(id: Int, archived: Boolean): RoomDto = transaction {
     Rooms.update({ Rooms.id eq id }) {
         it[Rooms.archivedAt] = if (archived) LocalDateTime.now() else null
+    }
+    val hotelNames = Hotels.selectAll().associate { it[Hotels.id] to it[Hotels.name] }
+    val typeNames  = RoomTypes.selectAll().associate { it[RoomTypes.id] to it[RoomTypes.name] }
+    val (occupiedRoomIds, blockedRoomIds) = loadStatusSets()
+    Rooms.selectAll().where { Rooms.id eq id }.first()
+        .toDto(hotelNames, typeNames, occupiedRoomIds, blockedRoomIds, mapOf(id to loadTagsForRoom(id)))
+}
+
+private fun setHousekeeping(id: Int, status: String): RoomDto = transaction {
+    Rooms.update({ Rooms.id eq id }) {
+        it[Rooms.housekeeping] = status
     }
     val hotelNames = Hotels.selectAll().associate { it[Hotels.id] to it[Hotels.name] }
     val typeNames  = RoomTypes.selectAll().associate { it[RoomTypes.id] to it[RoomTypes.name] }
@@ -230,6 +256,7 @@ private fun ResultRow.toDto(
         this[Rooms.id] in occupiedRoomIds -> "occupied"
         else                              -> "free"
     },
+    housekeeping = this[Rooms.housekeeping],
     description = this[Rooms.description],
     tags        = roomTagMap[this[Rooms.id]] ?: emptyList(),
     archivedAt  = this[Rooms.archivedAt]?.toString()

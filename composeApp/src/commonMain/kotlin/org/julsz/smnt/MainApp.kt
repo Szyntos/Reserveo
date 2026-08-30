@@ -664,6 +664,19 @@ private fun DashboardPage(client: HttpClient, hotel: UserHotelRoleDto, noShowAft
         }
     }
 
+    fun setHousekeeping(room: RoomDto, status: String) {
+        if (!canEdit) return
+        scope.launch {
+            try {
+                client.patch("$BASE_URL/api/rooms/${room.id}/housekeeping") {
+                    contentType(ContentType.Application.Json)
+                    setBody(UpdateHousekeepingRequest(status))
+                }
+                reload()
+            } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
+        }
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val isWide = maxWidth >= 700.dp
 
@@ -672,7 +685,12 @@ private fun DashboardPage(client: HttpClient, hotel: UserHotelRoleDto, noShowAft
                 CircularProgressIndicator()
             }
         } else if (isWide) {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+          val wideScroll = rememberScrollState()
+          Box(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(wideScroll).padding(end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
                 Text(hotel.hotelName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 // ── Stat cards ────────────────────────────────────────────────
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -703,8 +721,17 @@ private fun DashboardPage(client: HttpClient, hotel: UserHotelRoleDto, noShowAft
                         modifier   = Modifier.weight(1f)
                     )
                 }
+                // ── Housekeeping ─────────────────────────────────────────────
+                HousekeepingPanel(
+                    rooms           = rooms,
+                    reservations    = reservations,
+                    todayStr        = todayStr,
+                    canEdit         = canEdit,
+                    onSetHousekeeping = { room, status -> setHousekeeping(room, status) },
+                    modifier        = Modifier.fillMaxWidth()
+                )
                 // ── Arrivals / Departures / Overdue ───────────────────────────
-                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 260.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     DashboardTile(
                         title        = s.arrivals,
                         date         = todayStr,
@@ -714,6 +741,8 @@ private fun DashboardPage(client: HttpClient, hotel: UserHotelRoleDto, noShowAft
                         doneLabel    = s.arrived,
                         emptyLabel   = s.noArrivalsToday,
                         onAction     = { updateStatus(it, "checked_in") },
+                        revertLabel  = s.undoCheckIn,
+                        onRevert     = { updateStatus(it, "confirmed") },
                         canEdit      = canEdit,
                         modifier     = Modifier.weight(1f)
                     )
@@ -726,6 +755,8 @@ private fun DashboardPage(client: HttpClient, hotel: UserHotelRoleDto, noShowAft
                         doneLabel    = s.departed,
                         emptyLabel   = s.noDeparturesToday,
                         onAction     = { updateStatus(it, "checked_out") },
+                        revertLabel  = s.undoCheckOut,
+                        onRevert     = { updateStatus(it, "checked_in") },
                         canEdit      = canEdit,
                         modifier     = Modifier.weight(1f)
                     )
@@ -734,6 +765,7 @@ private fun DashboardPage(client: HttpClient, hotel: UserHotelRoleDto, noShowAft
                             reservations = overdue,
                             onSetStatus  = { res, newStatus -> updateStatus(res, newStatus) },
                             modifier     = Modifier.weight(1f),
+                            scrollable   = false,
                             canEdit      = canEdit
                         )
                     }
@@ -742,11 +774,18 @@ private fun DashboardPage(client: HttpClient, hotel: UserHotelRoleDto, noShowAft
                             reservations = overdueCheckOuts,
                             onSetStatus  = { res, newStatus -> updateStatus(res, newStatus) },
                             modifier     = Modifier.weight(1f),
+                            scrollable   = false,
                             canEdit      = canEdit
                         )
                     }
                 }
+                Spacer(Modifier.height(4.dp))
             }
+            AppVerticalScrollbar(
+                state    = wideScroll,
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+            )
+          }
         } else {
             // ── Narrow (portrait / mobile) — scrollable stacked layout ────────
             val dashboardLazyState = rememberLazyListState()
@@ -794,6 +833,16 @@ private fun DashboardPage(client: HttpClient, hotel: UserHotelRoleDto, noShowAft
                     }
                 }
                 item {
+                    HousekeepingPanel(
+                        rooms           = rooms,
+                        reservations    = reservations,
+                        todayStr        = todayStr,
+                        canEdit         = canEdit,
+                        onSetHousekeeping = { room, status -> setHousekeeping(room, status) },
+                        modifier        = Modifier.fillMaxWidth()
+                    )
+                }
+                item {
                     DashboardTile(
                         title        = s.arrivals,
                         date         = todayStr,
@@ -803,6 +852,8 @@ private fun DashboardPage(client: HttpClient, hotel: UserHotelRoleDto, noShowAft
                         doneLabel    = s.arrived,
                         emptyLabel   = s.noArrivalsToday,
                         onAction     = { updateStatus(it, "checked_in") },
+                        revertLabel  = s.undoCheckIn,
+                        onRevert     = { updateStatus(it, "confirmed") },
                         canEdit      = canEdit,
                         modifier     = Modifier.fillMaxWidth()
                     )
@@ -817,6 +868,8 @@ private fun DashboardPage(client: HttpClient, hotel: UserHotelRoleDto, noShowAft
                         doneLabel    = s.departed,
                         emptyLabel   = s.noDeparturesToday,
                         onAction     = { updateStatus(it, "checked_out") },
+                        revertLabel  = s.undoCheckOut,
+                        onRevert     = { updateStatus(it, "checked_in") },
                         canEdit      = canEdit,
                         modifier     = Modifier.fillMaxWidth()
                     )
@@ -848,6 +901,199 @@ private fun DashboardPage(client: HttpClient, hotel: UserHotelRoleDto, noShowAft
                 state    = dashboardLazyState,
                 modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
             )
+        }
+    }
+}
+
+// ─── Housekeeping panel ───────────────────────────────────────────────────────
+
+private enum class HkState { DirtyArrival, Dirty, DepartureToday, ArrivalToday, Occupied, Clean, Blocked }
+
+private data class HkRoom(
+    val room: RoomDto,
+    val state: HkState,
+    val dirty: Boolean,          // stored cleanliness, regardless of derived state
+    val needsCleanBeforeArrival: Boolean
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HousekeepingPanel(
+    rooms: List<RoomDto>,
+    reservations: List<ReservationDto>,
+    todayStr: String,
+    canEdit: Boolean,
+    onSetHousekeeping: (RoomDto, String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val s  = LocalStrings.current
+    val cs = MaterialTheme.colorScheme
+
+    val entries = remember(rooms, reservations, todayStr) {
+        rooms.map { room ->
+            val blocked   = room.status == "out_of_order"
+            val dirty     = room.housekeeping == "dirty"
+            // "Occupied" means a guest actually checked in — not merely a booking that
+            // covers today (the server's room.status counts pending/confirmed too).
+            val occupied  = reservations.any {
+                it.roomId == room.id && it.status == "checked_in" &&
+                it.checkInDate <= todayStr && it.checkOutDate >= todayStr
+            }
+            val arriving  = reservations.any {
+                it.roomId == room.id && it.checkInDate == todayStr &&
+                it.status in listOf("pending", "confirmed")
+            }
+            val departing = reservations.any {
+                it.roomId == room.id && it.checkOutDate == todayStr && it.status == "checked_in"
+            }
+            val state = when {
+                blocked                 -> HkState.Blocked
+                dirty && arriving       -> HkState.DirtyArrival
+                dirty                   -> HkState.Dirty
+                departing               -> HkState.DepartureToday
+                occupied                -> HkState.Occupied
+                arriving                -> HkState.ArrivalToday
+                else                    -> HkState.Clean
+            }
+            HkRoom(room, state, dirty, needsCleanBeforeArrival = dirty && arriving)
+        }.sortedWith(compareBy({ it.state.ordinal }, { it.room.number }))
+    }
+    val toCleanCount = entries.count { it.dirty }
+
+    Card(
+        modifier  = modifier,
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border    = BorderStroke(1.dp, cs.outlineVariant),
+        colors    = CardDefaults.cardColors(containerColor = cs.surface),
+        shape     = RoundedCornerShape(12.dp)
+    ) {
+        Column(Modifier.padding(16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(s.housekeeping, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    if (toCleanCount > 0) "$toCleanCount ${s.housekeepingToClean}" else s.hkAllClean,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (toCleanCount > 0) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (toCleanCount > 0) cs.error else cs.onSurfaceVariant
+                )
+            }
+            HorizontalDivider(color = cs.outlineVariant)
+
+            if (entries.isEmpty()) {
+                Text("—", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            } else {
+                FlowRow(
+                    Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement   = Arrangement.spacedBy(8.dp)
+                ) {
+                    entries.forEach { e -> HkChip(e, canEdit, onSetHousekeeping) }
+                }
+            }
+        }
+    }
+}
+
+// Distinct fixed hues per state, in the same pastel-bg / dark-fg language as
+// STATUS_PALETTE in ReservationsCalendarPage.
+private fun hkChipColors(state: HkState): Pair<Color, Color> = when (state) {
+    HkState.DirtyArrival   -> Color(0xFFFFCCBC) to Color(0xFFBF360C) // deep orange — urgent
+    HkState.Dirty          -> Color(0xFFFFE0B2) to Color(0xFFE65100) // amber
+    HkState.DepartureToday -> Color(0xFFD1C4E9) to Color(0xFF4527A0) // purple
+    HkState.Occupied       -> Color(0xFFBBDEFB) to Color(0xFF0D47A1) // blue
+    HkState.ArrivalToday   -> Color(0xFFB2DFDB) to Color(0xFF00695C) // teal
+    HkState.Clean          -> Color(0xFFC8E6C9) to Color(0xFF1B5E20) // green
+    HkState.Blocked        -> Color(0xFFE0E0E0) to Color(0xFF424242) // grey
+}
+
+@Composable
+private fun HkChip(
+    e: HkRoom,
+    canEdit: Boolean,
+    onSetHousekeeping: (RoomDto, String) -> Unit
+) {
+    val s  = LocalStrings.current
+    val (bg, fg) = hkChipColors(e.state)
+    val label = when (e.state) {
+        HkState.DirtyArrival, HkState.Dirty -> s.hkDirty
+        HkState.DepartureToday              -> s.hkDepartureToday
+        HkState.Occupied                    -> s.hkOccupied
+        HkState.ArrivalToday               -> s.hkArrivalToday
+        HkState.Clean                      -> s.hkClean
+        HkState.Blocked                    -> s.hkBlocked
+    }
+    var menuOpen by remember { mutableStateOf(false) }
+    // Grow the chip with the user's font scale so labels/buttons don't clip.
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+
+    Surface(
+        color = bg,
+        contentColor = fg,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.width((150 * fontScale).dp)
+    ) {
+        Column(
+            Modifier.padding(start = 10.dp, top = 6.dp, end = 8.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${s.roomAbbr} ${e.room.number}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                // Kebab: the secondary "mark dirty" action lives here so it stays
+                // out of the way; "mark clean" gets a prominent button below.
+                if (canEdit && !e.dirty) {
+                    Box {
+                        Text(
+                            "⋮",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { menuOpen = true }
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text    = { Text(s.hkMarkDirty) },
+                                onClick = { menuOpen = false; onSetHousekeeping(e.room, "dirty") }
+                            )
+                        }
+                    }
+                }
+            }
+            Text(label, style = MaterialTheme.typography.labelSmall)
+            if (e.needsCleanBeforeArrival) {
+                Text(
+                    s.hkNeedsCleanBeforeArrival,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFBF360C)
+                )
+            }
+            if (canEdit && e.dirty) {
+                Spacer(Modifier.height(2.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(fg.copy(alpha = 0.16f))
+                        .clickable { onSetHousekeeping(e.room, "clean") }
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        s.hkMarkClean,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = fg,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
         }
     }
 }
@@ -902,6 +1148,8 @@ private fun DashboardTile(
     doneLabel: String,
     emptyLabel: String,
     onAction: (ReservationDto) -> Unit,
+    revertLabel: String,
+    onRevert: (ReservationDto) -> Unit,
     modifier: Modifier = Modifier,
     canEdit: Boolean = true
 ) {
@@ -993,9 +1241,25 @@ private fun DashboardTile(
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
-                            Text("✓", style = MaterialTheme.typography.bodyMedium,
-                                color = cs.primary.copy(alpha = 0.5f),
-                                modifier = Modifier.padding(end = 8.dp))
+                            if (canEdit) {
+                                var menuOpen by remember(res.id) { mutableStateOf(false) }
+                                Box {
+                                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(36.dp)) {
+                                        Text("⋮", style = MaterialTheme.typography.titleMedium,
+                                            color = cs.onSurfaceVariant)
+                                    }
+                                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                        DropdownMenuItem(
+                                            text    = { Text(revertLabel) },
+                                            onClick = { menuOpen = false; onRevert(res) }
+                                        )
+                                    }
+                                }
+                            } else {
+                                Text("✓", style = MaterialTheme.typography.bodyMedium,
+                                    color = cs.primary.copy(alpha = 0.5f),
+                                    modifier = Modifier.padding(end = 8.dp))
+                            }
                         }
                     }
                 }
