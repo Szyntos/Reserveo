@@ -281,7 +281,14 @@ fun AppRoot() {
                             savedPasswords          = savedPasswords,
                             onPasswordSaved         = { email, password -> savedPasswords = savedPasswords + (email to password); lastEmail = email },
                             onForgetPassword        = { email -> savedPasswords = savedPasswords - email; lastEmail = email },
-                            lastEmail               = lastEmail
+                            lastEmail               = lastEmail,
+                            appVersionName          = BuildConfig.VERSION_NAME,
+                            updateInfo              = updateInfo,
+                            updateChecking          = updateChecking,
+                            updateError             = updateError,
+                            updateDownloadProgress  = updateDownloadProgress,
+                            onCheckForUpdate        = ::checkForUpdateNow,
+                            onDownloadAndInstallUpdate = ::downloadAndInstallUpdate
                         )
                     currentUser!!.appRole == "admin" ->
                         DbViewerApp(client, onLogout = ::logout)

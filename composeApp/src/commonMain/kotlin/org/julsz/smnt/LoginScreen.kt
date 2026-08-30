@@ -3,6 +3,8 @@ package org.julsz.smnt
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -32,7 +34,16 @@ fun LoginScreen(
     savedPasswords: Map<String, String> = emptyMap(),
     onPasswordSaved: (email: String, password: String) -> Unit = { _, _ -> },
     onForgetPassword: (email: String) -> Unit = {},
-    lastEmail: String = ""
+    lastEmail: String = "",
+    // App-update controls — surfaced here so staff can update even when the server is unreachable.
+    appVersionName: String? = null,
+    updateInfo: AppUpdateInfo? = null,
+    updateChecking: Boolean = false,
+    updateError: String? = null,
+    updateDownloadProgress: Float? = null,
+    updateManualOnly: Boolean = false,
+    onCheckForUpdate: () -> Unit = {},
+    onDownloadAndInstallUpdate: () -> Unit = {}
 ) {
     var email        by remember { mutableStateOf(lastEmail) }
     var password     by remember { mutableStateOf(savedPasswords[lastEmail].orEmpty()) }
@@ -80,7 +91,10 @@ fun LoginScreen(
             onDismissRequest = { showSettings = false },
             title = { Text(s.settingsServer, fontWeight = FontWeight.SemiBold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
                     val serverOptions = listOf(
                         ServerMode.LOCALHOST to s.settingsServerLocalhost,
                         ServerMode.CUSTOM    to s.settingsServerCustom
@@ -118,6 +132,63 @@ fun LoginScreen(
                             supportingText = urlError?.let { { Text(it) } },
                             modifier = Modifier.fillMaxWidth()
                         )
+                    }
+
+                    HorizontalDivider(color = cs.outlineVariant)
+
+                    Text(s.settingsAbout, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                    if (appVersionName != null) {
+                        Text(
+                            "${s.settingsVersion}: $appVersionName",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                    when {
+                        updateDownloadProgress != null ->
+                            LinearProgressIndicator(
+                                progress = { updateDownloadProgress },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        updateInfo != null -> {
+                            Text(
+                                s.settingsUpdateAvailable(updateInfo.latestVersionName),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Button(
+                                onClick = onDownloadAndInstallUpdate,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(if (updateManualOnly) s.settingsViewRelease else s.settingsDownloadAndInstall)
+                            }
+                        }
+                        else -> {
+                            if (updateError != null) {
+                                Text(
+                                    s.settingsUpdateCheckFailed,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.error
+                                )
+                            } else if (!updateChecking) {
+                                Text(
+                                    s.settingsUpToDate,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onCheckForUpdate,
+                                enabled = !updateChecking,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (updateChecking) {
+                                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Text(s.settingsCheckForUpdates)
+                                }
+                            }
+                        }
                     }
                 }
             },

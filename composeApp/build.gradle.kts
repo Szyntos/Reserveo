@@ -165,15 +165,18 @@ compose.desktop {
             vendor = "julsz"
 
             windows {
+                iconFile.set(project.file("icons/reserveo.ico"))
                 menuGroup = "Reserveo"
                 shortcut = true
                 // Fixed identity so future versions upgrade the same install
                 upgradeUuid = "0f3d8a5e-9c41-4a2b-b7e6-5d1c8a0b3f74"
             }
             linux {
+                iconFile.set(project.file("icons/reserveo-512.png"))
                 packageName = "reserveo"
             }
             macOS {
+                iconFile.set(project.file("icons/reserveo.icns"))
                 bundleID = "org.julsz.smnt"
             }
         }
