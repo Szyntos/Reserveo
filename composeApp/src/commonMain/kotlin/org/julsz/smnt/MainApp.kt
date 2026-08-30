@@ -729,18 +729,22 @@ private fun DashboardPage(client: HttpClient, hotel: UserHotelRoleDto, noShowAft
                         canEdit      = canEdit,
                         modifier     = Modifier.weight(1f)
                     )
-                    OverdueTile(
-                        reservations = overdue,
-                        onSetStatus  = { res, newStatus -> updateStatus(res, newStatus) },
-                        modifier     = Modifier.weight(1f),
-                        canEdit      = canEdit
-                    )
-                    OverdueCheckOutsTile(
-                        reservations = overdueCheckOuts,
-                        onSetStatus  = { res, newStatus -> updateStatus(res, newStatus) },
-                        modifier     = Modifier.weight(1f),
-                        canEdit      = canEdit
-                    )
+                    if (overdue.isNotEmpty()) {
+                        OverdueTile(
+                            reservations = overdue,
+                            onSetStatus  = { res, newStatus -> updateStatus(res, newStatus) },
+                            modifier     = Modifier.weight(1f),
+                            canEdit      = canEdit
+                        )
+                    }
+                    if (overdueCheckOuts.isNotEmpty()) {
+                        OverdueCheckOutsTile(
+                            reservations = overdueCheckOuts,
+                            onSetStatus  = { res, newStatus -> updateStatus(res, newStatus) },
+                            modifier     = Modifier.weight(1f),
+                            canEdit      = canEdit
+                        )
+                    }
                 }
             }
         } else {
@@ -817,23 +821,27 @@ private fun DashboardPage(client: HttpClient, hotel: UserHotelRoleDto, noShowAft
                         modifier     = Modifier.fillMaxWidth()
                     )
                 }
-                item {
-                    OverdueTile(
-                        reservations = overdue,
-                        onSetStatus  = { res, newStatus -> updateStatus(res, newStatus) },
-                        modifier     = Modifier.fillMaxWidth(),
-                        scrollable   = false,
-                        canEdit      = canEdit
-                    )
+                if (overdue.isNotEmpty()) {
+                    item {
+                        OverdueTile(
+                            reservations = overdue,
+                            onSetStatus  = { res, newStatus -> updateStatus(res, newStatus) },
+                            modifier     = Modifier.fillMaxWidth(),
+                            scrollable   = false,
+                            canEdit      = canEdit
+                        )
+                    }
                 }
-                item {
-                    OverdueCheckOutsTile(
-                        reservations = overdueCheckOuts,
-                        onSetStatus  = { res, newStatus -> updateStatus(res, newStatus) },
-                        modifier     = Modifier.fillMaxWidth(),
-                        scrollable   = false,
-                        canEdit      = canEdit
-                    )
+                if (overdueCheckOuts.isNotEmpty()) {
+                    item {
+                        OverdueCheckOutsTile(
+                            reservations = overdueCheckOuts,
+                            onSetStatus  = { res, newStatus -> updateStatus(res, newStatus) },
+                            modifier     = Modifier.fillMaxWidth(),
+                            scrollable   = false,
+                            canEdit      = canEdit
+                        )
+                    }
                 }
             }
             AppVerticalScrollbar(

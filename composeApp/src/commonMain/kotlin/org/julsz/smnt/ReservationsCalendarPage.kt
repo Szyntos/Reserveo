@@ -3051,12 +3051,25 @@ private fun ReservationsTimelineView(
     val dateEnd      = days.last()
     val totalWidth   = DAY_W * days.size
 
+    // Departures (check-outs) per calendar day — shown as a badge above the day header.
+    // Counts real check-outs regardless of the status legend filter; cancelled / no_show don't leave.
+    val departuresByDay: Map<LocalDate, Int> = remember(reservations) {
+        val skip = setOf("cancelled", "no_show")
+        reservations.asSequence()
+            .filter { it.status !in skip }
+            .mapNotNull { runCatching { LocalDate.parse(it.checkOutDate) }.getOrNull() }
+            .groupingBy { it }
+            .eachCount()
+    }
+    val showDepBadges = scale != TimelineScale.Year && dayWidthPx >= 22f &&
+        days.any { (departuresByDay[it] ?: 0) > 0 }
+
     val fs           = density.fontScale
     val ROW_H        = rowHeightPx.dp * fs
     val LANE_H       = (rowHeightPx - 4f).dp * fs
     val SPLIT_ROW_H  = LANE_H * 2
     val MONTH_ROW_H  = 18.dp * fs
-    val DAY_ROW_H    = 46.dp * fs
+    val DAY_ROW_H    = (if (showDepBadges) 62.dp else 46.dp) * fs
     val HEAD_H       = if (scale == TimelineScale.Month) DAY_ROW_H else MONTH_ROW_H + DAY_ROW_H
     val LABEL_W      = labelWidthPx.dp * fs
     val BAND_H       = (rowHeightPx - 12f).dp * fs
@@ -3533,22 +3546,35 @@ private fun ReservationsTimelineView(
                             val isWeekend    = day.dayOfWeek == DayOfWeek.SATURDAY || day.dayOfWeek == DayOfWeek.SUNDAY
                             val holidayForDay = holidayMap[day]
                             val isHoliday = holidayForDay != null
+                            val depCount     = departuresByDay[day] ?: 0
+                            val showDepBadge = showDepBadges && depCount > 0
 
                             AppTooltipArea(
                                 tooltip = {
-                                    if (holidayForDay != null) {
+                                    if (holidayForDay != null || depCount > 0) {
                                         Surface(
                                             shape           = RoundedCornerShape(4.dp),
                                             shadowElevation = 8.dp,
                                             color           = MaterialTheme.colorScheme.inverseSurface
                                         ) {
-                                            Text(
-                                                holidayForDay.name,
-                                                style    = MaterialTheme.typography.labelSmall,
-                                                color    = MaterialTheme.colorScheme.inverseOnSurface,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                maxLines = 2
-                                            )
+                                            Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                                                if (holidayForDay != null) {
+                                                    Text(
+                                                        holidayForDay.name,
+                                                        style    = MaterialTheme.typography.labelSmall,
+                                                        color    = MaterialTheme.colorScheme.inverseOnSurface,
+                                                        maxLines = 2
+                                                    )
+                                                }
+                                                if (depCount > 0) {
+                                                    Text(
+                                                        "${s.departures}: $depCount",
+                                                        style    = MaterialTheme.typography.labelSmall,
+                                                        color    = MaterialTheme.colorScheme.inverseOnSurface,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -3595,6 +3621,26 @@ private fun ReservationsTimelineView(
                                             else      -> MaterialTheme.colorScheme.onSurface
                                         }
                                     )
+                                    if (showDepBadge) {
+                                        Spacer(Modifier.height(3.dp))
+                                        Box(
+                                            Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(MaterialTheme.colorScheme.tertiary)
+                                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                depCount.toString(),
+                                                style      = MaterialTheme.typography.labelSmall,
+                                                fontSize   = 9.sp,
+                                                lineHeight = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color      = MaterialTheme.colorScheme.onTertiary,
+                                                maxLines   = 1
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
