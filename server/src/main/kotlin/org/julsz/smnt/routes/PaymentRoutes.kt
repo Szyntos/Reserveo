@@ -10,6 +10,7 @@ import org.jetbrains.exposed.sql.transactions.transaction
 import org.julsz.smnt.CreatePaymentRequest
 import org.julsz.smnt.PaymentDto
 import org.julsz.smnt.auth.requireHotelManager
+import org.julsz.smnt.auth.requireHotelMember
 import org.julsz.smnt.db.Payments
 import org.julsz.smnt.db.Reservations
 import java.math.BigDecimal
@@ -19,6 +20,9 @@ fun Route.paymentRoutes() {
     get("/reservations/{id}/payments") {
         val resId = call.parameters["id"]?.toIntOrNull()
             ?: return@get call.respond(HttpStatusCode.BadRequest, "Invalid id")
+        val hotelId = reservationHotelId(resId)
+            ?: return@get call.respond(HttpStatusCode.NotFound)
+        if (!call.requireHotelMember(hotelId)) return@get
         call.respond(queryPayments(resId))
     }
 

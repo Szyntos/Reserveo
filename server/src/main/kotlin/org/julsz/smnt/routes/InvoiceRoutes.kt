@@ -9,6 +9,7 @@ import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.julsz.smnt.*
 import org.julsz.smnt.auth.requireHotelManager
+import org.julsz.smnt.auth.requireHotelMember
 import org.julsz.smnt.db.InvoiceItems
 import org.julsz.smnt.db.Invoices
 import java.math.BigDecimal
@@ -19,12 +20,16 @@ fun Route.invoiceRoutes() {
     get("/invoices") {
         val hotelId = call.request.queryParameters["hotelId"]?.toIntOrNull()
             ?: return@get call.respond(HttpStatusCode.BadRequest, "Missing hotelId")
+        if (!call.requireHotelMember(hotelId)) return@get
         call.respond(queryInvoices(hotelId))
     }
 
     get("/invoices/{id}") {
         val id = call.parameters["id"]?.toIntOrNull()
             ?: return@get call.respond(HttpStatusCode.BadRequest, "Invalid id")
+        val hotelId = invoiceHotelId(id)
+            ?: return@get call.respond(HttpStatusCode.NotFound)
+        if (!call.requireHotelMember(hotelId)) return@get
         val invoice = queryInvoice(id) ?: return@get call.respond(HttpStatusCode.NotFound)
         call.respond(invoice)
     }

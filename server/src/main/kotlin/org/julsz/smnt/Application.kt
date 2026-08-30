@@ -1,6 +1,7 @@
 package org.julsz.smnt
 
 import com.typesafe.config.ConfigFactory
+import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
@@ -13,6 +14,7 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import org.julsz.smnt.auth.authenticateUser
+import org.julsz.smnt.auth.bootstrapAdminPassword
 import org.julsz.smnt.db.DatabaseFactory
 import org.julsz.smnt.routes.*
 import org.slf4j.LoggerFactory
@@ -29,6 +31,7 @@ fun main() {
 
 fun Application.module(dbConfig: ApplicationConfig? = null) {
     DatabaseFactory.init(dbConfig ?: HoconApplicationConfig(ConfigFactory.load()))
+    bootstrapAdminPassword()
     configureApp()
 }
 
@@ -54,9 +57,10 @@ fun Application.configureApp() {
     }
 
     routing {
-        get("/") { call.respondText("Ktor: ${Greeting().greet()}") }
+        // Bare liveness response — no framework fingerprint. Health checks only need the 200/204.
+        get("/") { call.respond(HttpStatusCode.NoContent) }
         route("/api") {
-            publicUserRoutes()
+            authRoutes()
         }
         authenticate("auth-basic") {
             route("/api") {

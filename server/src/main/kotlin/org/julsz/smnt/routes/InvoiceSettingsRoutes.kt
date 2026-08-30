@@ -10,12 +10,14 @@ import org.jetbrains.exposed.sql.transactions.transaction
 import org.julsz.smnt.InvoiceSettingsDto
 import org.julsz.smnt.SaveInvoiceSettingsRequest
 import org.julsz.smnt.auth.requireHotelAdmin
+import org.julsz.smnt.auth.requireHotelMember
 import org.julsz.smnt.db.InvoiceSettings
 
 fun Route.invoiceSettingsRoutes() {
     get("/hotels/{id}/invoice-settings") {
         val hotelId = call.parameters["id"]?.toIntOrNull()
             ?: return@get call.respond(HttpStatusCode.BadRequest, "Invalid id")
+        if (!call.requireHotelMember(hotelId)) return@get
         call.respond(getOrDefault(hotelId))
     }
 

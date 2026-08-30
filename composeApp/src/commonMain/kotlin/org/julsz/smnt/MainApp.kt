@@ -2990,9 +2990,8 @@ private fun SettingsPage(
             Text(s.settingsServer, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             HorizontalDivider()
             val serverOptions = listOf(
-                "localhost"  to s.settingsServerLocalhost,
-                "deployment" to s.settingsServerDeployment,
-                "custom"     to s.settingsServerCustom
+                ServerMode.LOCALHOST to s.settingsServerLocalhost,
+                ServerMode.CUSTOM    to s.settingsServerCustom
             )
             Row(Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surface)) {
                 serverOptions.forEach { (mode, label) ->
@@ -3014,13 +3013,18 @@ private fun SettingsPage(
                     }
                 }
             }
-            if (serverMode == "custom") {
+            if (serverMode == ServerMode.CUSTOM) {
+                val urlError = s.settingsServerInvalidUrl.takeIf {
+                    customServerUrl.isNotBlank() && normalizeServerUrl(customServerUrl) == null
+                }
                 OutlinedTextField(
                     value = customServerUrl,
                     onValueChange = onCustomServerUrlChange,
                     label = { Text(s.settingsServerCustomUrl) },
                     placeholder = { Text("https://example.com") },
                     singleLine = true,
+                    isError = urlError != null,
+                    supportingText = urlError?.let { { Text(it) } },
                     modifier = Modifier.fillMaxWidth()
                 )
             }

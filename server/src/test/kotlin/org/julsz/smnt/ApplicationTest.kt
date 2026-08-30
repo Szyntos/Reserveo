@@ -16,12 +16,12 @@ class ApplicationTest {
     }
 
     @Test
-    fun `root endpoint is unauthenticated and returns the greeting`() = testApplication {
+    fun `root endpoint is unauthenticated and returns no content with no framework fingerprint`() = testApplication {
         application {
             configureApp()
         }
         val response = client.get("/")
-        assertEquals(HttpStatusCode.OK, response.status)
-        assertEquals("Ktor: ${Greeting().greet()}", response.bodyAsText())
+        assertEquals(HttpStatusCode.NoContent, response.status)
+        assertTrue(response.bodyAsText().isBlank())
     }
 }

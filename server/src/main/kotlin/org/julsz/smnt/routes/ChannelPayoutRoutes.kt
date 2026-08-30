@@ -13,6 +13,7 @@ import org.julsz.smnt.CreateChannelPayoutRequest
 import org.julsz.smnt.SetChannelPayoutOverrideRequest
 import org.julsz.smnt.UpdateChannelPayoutRequest
 import org.julsz.smnt.auth.requireHotelManager
+import org.julsz.smnt.auth.requireReadScope
 import org.julsz.smnt.db.ChannelPayouts
 import org.julsz.smnt.db.ChannelPayoutOverrides
 import org.julsz.smnt.db.Reservations
@@ -22,6 +23,7 @@ import java.time.LocalDateTime
 fun Route.channelPayoutRoutes() {
     get("/channel-payouts") {
         val hotelId = call.request.queryParameters["hotelId"]?.toIntOrNull()
+        if (!call.requireReadScope(hotelId)) return@get
         call.respond(queryChannelPayouts(hotelId))
     }
 
@@ -70,6 +72,7 @@ fun Route.channelPayoutRoutes() {
 
     get("/channel-payout-overrides") {
         val hotelId = call.request.queryParameters["hotelId"]?.toIntOrNull()
+        if (!call.requireReadScope(hotelId)) return@get
         call.respond(queryOverrides(hotelId))
     }
 

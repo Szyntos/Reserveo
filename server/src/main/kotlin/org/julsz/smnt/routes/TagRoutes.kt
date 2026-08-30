@@ -9,12 +9,14 @@ import org.jetbrains.exposed.sql.lowerCase
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
 import org.julsz.smnt.TagDto
+import org.julsz.smnt.auth.requireHotelMember
 import org.julsz.smnt.db.Tags
 
 fun Route.tagRoutes() {
     get("/tags") {
         val hotelId = call.request.queryParameters["hotelId"]?.toIntOrNull()
             ?: return@get call.respond(HttpStatusCode.BadRequest, "Missing hotelId")
+        if (!call.requireHotelMember(hotelId)) return@get
         val prefix = call.request.queryParameters["prefix"]?.trim() ?: ""
 
         val results = transaction {

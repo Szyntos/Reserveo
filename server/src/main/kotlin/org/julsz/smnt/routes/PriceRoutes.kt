@@ -11,6 +11,7 @@ import org.julsz.smnt.CreatePriceRuleRequest
 import org.julsz.smnt.PriceRuleDto
 import org.julsz.smnt.UpdatePriceRuleRequest
 import org.julsz.smnt.auth.requireHotelAdmin
+import org.julsz.smnt.auth.requireHotelMember
 import org.julsz.smnt.db.PriceRules
 import org.julsz.smnt.db.Rooms
 import java.math.BigDecimal
@@ -20,6 +21,7 @@ fun Route.priceRoutes() {
     get("/hotels/{hotelId}/price-rules") {
         val hotelId = call.parameters["hotelId"]?.toIntOrNull()
             ?: return@get call.respond(HttpStatusCode.BadRequest, "Invalid hotel id")
+        if (!call.requireHotelMember(hotelId)) return@get
         call.respond(queryPriceRules(hotelId))
     }
 

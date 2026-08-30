@@ -2,7 +2,6 @@ package org.julsz.smnt
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,9 +17,7 @@ import androidx.compose.ui.unit.dp
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.request.*
-import io.ktor.client.statement.*
 import io.ktor.http.*
-import io.ktor.util.*
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -28,58 +25,47 @@ import kotlinx.coroutines.launch
 fun LoginScreen(
     client: HttpClient,
     onLogin: (UserDto) -> Unit,
-    serverMode: String = "localhost",
+    serverMode: String = ServerMode.LOCALHOST,
     onServerModeChange: (String) -> Unit = {},
     customServerUrl: String = "",
     onCustomServerUrlChange: (String) -> Unit = {},
     savedPasswords: Map<String, String> = emptyMap(),
     onPasswordSaved: (email: String, password: String) -> Unit = { _, _ -> },
+    onForgetPassword: (email: String) -> Unit = {},
     lastEmail: String = ""
 ) {
-    var users           by remember { mutableStateOf<List<UserDto>>(emptyList()) }
-    var selected        by remember { mutableStateOf<UserDto?>(null) }
-    var expanded        by remember { mutableStateOf(false) }
-    var loadingUsers    by remember { mutableStateOf(true) }
-    var password        by remember { mutableStateOf("") }
-    var loggingIn       by remember { mutableStateOf(false) }
-    var error           by remember { mutableStateOf<String?>(null) }
-    var showSettings    by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        try {
-            users = client.get("$BASE_URL/api/users").body()
-            selected = users.firstOrNull { it.email == lastEmail } ?: users.firstOrNull()
-        } catch (e: Exception) {
-            error = "Could not reach server: ${e.message}"
-        } finally {
-            loadingUsers = false
-        }
-    }
-
-    LaunchedEffect(selected) {
-        password = selected?.let { savedPasswords[it.email] } ?: ""
-    }
+    var email        by remember { mutableStateOf(lastEmail) }
+    var password     by remember { mutableStateOf(savedPasswords[lastEmail].orEmpty()) }
+    var rememberPw   by remember { mutableStateOf(savedPasswords.containsKey(lastEmail)) }
+    var loggingIn    by remember { mutableStateOf(false) }
+    var error        by remember { mutableStateOf<String?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
 
     val s  = LocalStrings.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
 
+    val serverReady = serverMode != ServerMode.CUSTOM || normalizeServerUrl(customServerUrl) != null
+
     fun attemptLogin() {
-        val user = selected ?: return
+        val addr = email.trim()
+        if (addr.isEmpty() || password.isEmpty()) return
         error = null
         loggingIn = true
         scope.launch {
             try {
-                val header = "Basic " + "${user.email}:$password".encodeBase64()
-                val response = client.get("$BASE_URL/api/users/me") {
-                    header(HttpHeaders.Authorization, header)
+                val response = client.post("$BASE_URL/api/auth/login") {
+                    contentType(ContentType.Application.Json)
+                    setBody(LoginRequest(addr, password))
                 }
-                if (response.status == HttpStatusCode.OK) {
-                    AuthSession.set(user.email, password)
-                    onPasswordSaved(user.email, password)
-                    onLogin(response.body<UserDto>())
-                } else {
-                    error = s.loginInvalidCredentials
+                when (response.status) {
+                    HttpStatusCode.OK -> {
+                        AuthSession.set(addr, password)
+                        if (rememberPw) onPasswordSaved(addr, password) else onForgetPassword(addr)
+                        onLogin(response.body<UserDto>())
+                    }
+                    HttpStatusCode.TooManyRequests -> error = s.loginTooManyAttempts
+                    else -> error = s.loginInvalidCredentials
                 }
             } catch (e: Exception) {
                 error = "Could not reach server: ${e.message}"
@@ -96,36 +82,40 @@ fun LoginScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val serverOptions = listOf(
-                        "localhost"  to s.settingsServerLocalhost,
-                        "deployment" to s.settingsServerDeployment,
-                        "custom"     to s.settingsServerCustom
+                        ServerMode.LOCALHOST to s.settingsServerLocalhost,
+                        ServerMode.CUSTOM    to s.settingsServerCustom
                     )
                     Row(Modifier.clip(RoundedCornerShape(6.dp)).background(cs.surfaceVariant)) {
                         serverOptions.forEach { (mode, label) ->
-                            val selected2 = serverMode == mode
+                            val selected = serverMode == mode
                             Box(
                                 Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(if (selected2) cs.primary else Color.Transparent)
-                                    .clickable(enabled = !selected2) { onServerModeChange(mode) }
+                                    .background(if (selected) cs.primary else Color.Transparent)
+                                    .clickable(enabled = !selected) { onServerModeChange(mode) }
                                     .padding(horizontal = 16.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     label,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = if (selected2) cs.onPrimary else cs.onSurfaceVariant
+                                    color = if (selected) cs.onPrimary else cs.onSurfaceVariant
                                 )
                             }
                         }
                     }
-                    if (serverMode == "custom") {
+                    if (serverMode == ServerMode.CUSTOM) {
+                        val urlError = s.settingsServerInvalidUrl.takeIf {
+                            customServerUrl.isNotBlank() && normalizeServerUrl(customServerUrl) == null
+                        }
                         OutlinedTextField(
                             value = customServerUrl,
                             onValueChange = onCustomServerUrlChange,
                             label = { Text(s.settingsServerCustomUrl) },
                             placeholder = { Text("https://example.com") },
                             singleLine = true,
+                            isError = urlError != null,
+                            supportingText = urlError?.let { { Text(it) } },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -162,7 +152,6 @@ fun LoginScreen(
                 modifier = Modifier.padding(36.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
-                // Branding
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         s.appName,
@@ -179,88 +168,48 @@ fun LoginScreen(
 
                 HorizontalDivider(color = cs.outlineVariant)
 
-                // Form
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (loadingUsers) {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(24.dp))
-                        }
-                    } else {
-                        Column {
-                            Text(
-                                s.loginUserLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = cs.onSurfaceVariant,
-                                modifier = Modifier.padding(bottom = 6.dp)
-                            )
-                            Box {
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .border(1.dp, cs.outline, RoundedCornerShape(8.dp))
-                                        .clickable(enabled = users.isNotEmpty() && !loggingIn) { expanded = true }
-                                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            selected?.let { "${it.name} (${it.appRole})" } ?: s.loginNoUsers,
-                                            style = MaterialTheme.typography.bodyLarge
-                                        )
-                                        Text("▾", color = cs.onSurfaceVariant)
-                                    }
-                                }
-                                DropdownMenu(
-                                    expanded = expanded,
-                                    onDismissRequest = { expanded = false },
-                                    modifier = Modifier.fillMaxWidth(0.9f)
-                                ) {
-                                    users.forEach { user ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Column {
-                                                    Text(user.name, style = MaterialTheme.typography.bodyMedium)
-                                                    Text(
-                                                        user.email,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = cs.onSurfaceVariant
-                                                    )
-                                                }
-                                            },
-                                            trailingIcon = {
-                                                AssistChip(
-                                                    onClick = {},
-                                                    label = { Text(user.appRole, style = MaterialTheme.typography.labelSmall) }
-                                                )
-                                            },
-                                            onClick = { selected = user; expanded = false; error = null }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it; error = null },
-                            label = { Text(s.loginPasswordLabel) },
-                            singleLine = true,
-                            enabled = !loggingIn,
-                            visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = {
+                            email = it
+                            error = null
+                            // Offer the remembered password when the email matches a saved one.
+                            savedPasswords[it.trim()]?.let { pw -> password = pw; rememberPw = true }
+                        },
+                        label = { Text(s.loginEmailLabel) },
+                        singleLine = true,
+                        enabled = !loggingIn,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it; error = null },
+                        label = { Text(s.loginPasswordLabel) },
+                        singleLine = true,
+                        enabled = !loggingIn,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable(enabled = !loggingIn) { rememberPw = !rememberPw }
+                    ) {
+                        Checkbox(checked = rememberPw, onCheckedChange = { rememberPw = it }, enabled = !loggingIn)
+                        Text(s.loginRememberPassword, style = MaterialTheme.typography.bodyMedium)
                     }
 
+                    if (!serverReady) {
+                        Text(s.settingsServerInvalidUrl, color = cs.error, style = MaterialTheme.typography.bodySmall)
+                    }
                     error?.let {
                         Text(it, color = cs.error, style = MaterialTheme.typography.bodySmall)
                     }
 
                     Button(
                         onClick = ::attemptLogin,
-                        enabled = selected != null && password.isNotBlank() && !loggingIn,
+                        enabled = email.isNotBlank() && password.isNotBlank() && !loggingIn && serverReady,
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         shape = RoundedCornerShape(10.dp)
                     ) {

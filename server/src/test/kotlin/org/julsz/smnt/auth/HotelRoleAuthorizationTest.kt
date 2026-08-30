@@ -1,5 +1,7 @@
 package org.julsz.smnt.auth
 
+import io.ktor.client.call.body
+import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
@@ -104,6 +106,52 @@ class HotelRoleAuthorizationTest {
             setBody(CreateReservationRequest(hotelId = hotelB, roomId = roomB, guestId = guestId, checkInDate = "2026-05-01", checkOutDate = "2026-05-04"))
         }
         assertEquals(HttpStatusCode.Forbidden, response.status)
+    }
+
+    @Test
+    fun `hotel viewer can read that hotel's reservations`() = testApplication {
+        application { configureApp() }
+        val hotelId = insertHotel()
+        val userId = insertUser("viewer@test.local", appRole = "user")
+        insertUserHotelRole(userId, hotelId, "viewer")
+
+        val response = jsonClient("viewer@test.local").get("/api/reservations?hotelId=$hotelId")
+        assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `user with no role in a hotel cannot read its reservations`() = testApplication {
+        application { configureApp() }
+        val hotelA = insertHotel("Hotel A")
+        val hotelB = insertHotel("Hotel B")
+        val userId = insertUser("scoped@test.local", appRole = "user")
+        insertUserHotelRole(userId, hotelA, "viewer")
+
+        val response = jsonClient("scoped@test.local").get("/api/reservations?hotelId=$hotelB")
+        assertEquals(HttpStatusCode.Forbidden, response.status)
+    }
+
+    @Test
+    fun `unscoped reservation list is forbidden for a non-admin`() = testApplication {
+        application { configureApp() }
+        val hotelId = insertHotel()
+        val userId = insertUser("nofilter@test.local", appRole = "user")
+        insertUserHotelRole(userId, hotelId, "manager")
+
+        val response = jsonClient("nofilter@test.local").get("/api/reservations")
+        assertEquals(HttpStatusCode.Forbidden, response.status)
+    }
+
+    @Test
+    fun `hotels list is scoped to the caller's hotels`() = testApplication {
+        application { configureApp() }
+        val hotelA = insertHotel("Hotel A")
+        insertHotel("Hotel B")
+        val userId = insertUser("member@test.local", appRole = "user")
+        insertUserHotelRole(userId, hotelA, "viewer")
+
+        val hotels = jsonClient("member@test.local").get("/api/hotels").body<List<org.julsz.smnt.HotelDto>>()
+        assertEquals(listOf("Hotel A"), hotels.map { it.name })
     }
 
     @Test

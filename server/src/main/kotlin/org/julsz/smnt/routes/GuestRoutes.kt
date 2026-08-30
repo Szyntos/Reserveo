@@ -13,11 +13,16 @@ import org.jetbrains.exposed.sql.update
 import org.julsz.smnt.CreateGuestRequest
 import org.julsz.smnt.GuestDto
 import org.julsz.smnt.UpdateGuestRequest
+import org.julsz.smnt.auth.requireAnyHotelRole
 import org.julsz.smnt.auth.requireAnyManagerRole
 import org.julsz.smnt.db.Guests
 
 fun Route.guestRoutes() {
-    get("/guests") { call.respond(queryGuests()) }
+    get("/guests") {
+        // Guests are shared across hotels — any hotel role (viewer included) may read them.
+        if (!call.requireAnyHotelRole()) return@get
+        call.respond(queryGuests())
+    }
 
     post("/guests") {
         if (!call.requireAnyManagerRole()) return@post

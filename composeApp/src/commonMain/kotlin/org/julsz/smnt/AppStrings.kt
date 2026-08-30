@@ -44,8 +44,19 @@ interface AppStrings {
     val loginUserLabel: String
     val loginNoUsers: String
     val loginEnter: String
+    val loginEmailLabel: String
     val loginPasswordLabel: String
+    val loginRememberPassword: String
     val loginInvalidCredentials: String
+    val loginTooManyAttempts: String
+
+    // User management (admin)
+    val userPasswordLabel: String
+    val userPasswordConfirmLabel: String
+    val userResetPassword: String
+    val userChangePassword: String
+    val userPasswordMismatch: String
+    val userPasswordTooShort: String
 
     // Hotel picker
     fun welcomeBack(name: String): String
@@ -67,6 +78,7 @@ interface AppStrings {
     val settingsServerDeployment: String
     val settingsServerCustom: String
     val settingsServerCustomUrl: String
+    val settingsServerInvalidUrl: String
     val settingsAbout: String
     val settingsVersion: String
     val settingsCheckForUpdates: String
@@ -518,8 +530,17 @@ object EnglishStrings : AppStrings {
     override val loginUserLabel = "Email"
     override val loginNoUsers = "No users found"
     override val loginEnter = "Enter"
+    override val loginEmailLabel = "Email"
     override val loginPasswordLabel = "Password"
+    override val loginRememberPassword = "Remember password on this device"
     override val loginInvalidCredentials = "Invalid email or password"
+    override val loginTooManyAttempts = "Too many attempts — wait a minute and try again"
+    override val userPasswordLabel = "Password"
+    override val userPasswordConfirmLabel = "Confirm password"
+    override val userResetPassword = "Reset password"
+    override val userChangePassword = "Change my password"
+    override val userPasswordMismatch = "Passwords do not match"
+    override val userPasswordTooShort = "Password must be at least 8 characters"
     override fun welcomeBack(name: String) = "Welcome back, $name"
     override val selectHotelToManage = "Select a hotel to manage"
     override val noHotelsAssigned = "No hotels assigned to your account."
@@ -537,6 +558,7 @@ object EnglishStrings : AppStrings {
     override val settingsServerDeployment = "Deployment"
     override val settingsServerCustom = "Custom"
     override val settingsServerCustomUrl = "Server URL"
+    override val settingsServerInvalidUrl = "Enter a valid https:// server URL"
     override val settingsAbout = "About"
     override val settingsVersion = "Version"
     override val settingsCheckForUpdates = "Check for updates"
@@ -964,8 +986,17 @@ object PolishStrings : AppStrings {
     override val loginUserLabel = "Email"
     override val loginNoUsers = "Brak użytkowników"
     override val loginEnter = "Zaloguj"
+    override val loginEmailLabel = "Email"
     override val loginPasswordLabel = "Hasło"
+    override val loginRememberPassword = "Zapamiętaj hasło na tym urządzeniu"
     override val loginInvalidCredentials = "Nieprawidłowy email lub hasło"
+    override val loginTooManyAttempts = "Zbyt wiele prób — odczekaj minutę i spróbuj ponownie"
+    override val userPasswordLabel = "Hasło"
+    override val userPasswordConfirmLabel = "Potwierdź hasło"
+    override val userResetPassword = "Zresetuj hasło"
+    override val userChangePassword = "Zmień moje hasło"
+    override val userPasswordMismatch = "Hasła nie są zgodne"
+    override val userPasswordTooShort = "Hasło musi mieć co najmniej 8 znaków"
     override fun welcomeBack(name: String) = "Witaj, $name"
     override val selectHotelToManage = "Wybierz hotel do zarządzania"
     override val noHotelsAssigned = "Brak hoteli przypisanych do Twojego konta."
@@ -983,6 +1014,7 @@ object PolishStrings : AppStrings {
     override val settingsServerDeployment = "Wdrożenie"
     override val settingsServerCustom = "Własny"
     override val settingsServerCustomUrl = "URL serwera"
+    override val settingsServerInvalidUrl = "Podaj prawidłowy adres serwera https://"
     override val settingsAbout = "O aplikacji"
     override val settingsVersion = "Wersja"
     override val settingsCheckForUpdates = "Sprawdź aktualizacje"

@@ -209,7 +209,28 @@ data class UpdateGuestRequest(
 data class CreateUserRequest(
     val name: String,
     val email: String,
+    val password: String,
     val appRole: String = "user"
+)
+
+/** Body for `POST /api/auth/login`. Response is a [UserDto] on success, 401 otherwise. */
+@Serializable
+data class LoginRequest(
+    val email: String,
+    val password: String
+)
+
+/** Admin-issued password reset: `PUT /api/users/{id}/password`. */
+@Serializable
+data class SetPasswordRequest(
+    val password: String
+)
+
+/** Self-service password change: `PUT /api/users/me/password`. */
+@Serializable
+data class ChangePasswordRequest(
+    val currentPassword: String,
+    val newPassword: String
 )
 
 @Serializable

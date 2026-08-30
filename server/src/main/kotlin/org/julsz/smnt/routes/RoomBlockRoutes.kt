@@ -11,6 +11,7 @@ import org.jetbrains.exposed.sql.SqlExpressionBuilder.neq
 import org.julsz.smnt.CreateRoomBlockRequest
 import org.julsz.smnt.RoomBlockDto
 import org.julsz.smnt.auth.requireHotelManager
+import org.julsz.smnt.auth.requireReadScope
 import org.julsz.smnt.db.RoomBlocks
 import org.julsz.smnt.db.Rooms
 import org.julsz.smnt.db.hasBlockOverlap
@@ -20,6 +21,7 @@ import java.time.LocalDate
 fun Route.roomBlockRoutes() {
     get("/room-blocks") {
         val hotelId = call.request.queryParameters["hotelId"]?.toIntOrNull()
+        if (!call.requireReadScope(hotelId)) return@get
         call.respond(queryRoomBlocks(hotelId))
     }
 

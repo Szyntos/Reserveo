@@ -14,6 +14,7 @@ import org.julsz.smnt.ReservationPriceAdjustmentDto
 import org.julsz.smnt.ReservationPriceSegmentDto
 import org.julsz.smnt.UpdateReservationRequest
 import org.julsz.smnt.auth.requireHotelManager
+import org.julsz.smnt.auth.requireReadScope
 import org.julsz.smnt.db.ChannelPayoutOverrides
 import org.julsz.smnt.db.Guests
 import org.julsz.smnt.db.Hotels
@@ -32,6 +33,7 @@ import java.time.temporal.ChronoUnit
 fun Route.reservationRoutes() {
     get("/reservations") {
         val hotelId = call.request.queryParameters["hotelId"]?.toIntOrNull()
+        if (!call.requireReadScope(hotelId)) return@get
         call.respond(queryReservations(hotelId))
     }
 

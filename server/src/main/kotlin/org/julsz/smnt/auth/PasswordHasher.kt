@@ -1,5 +1,6 @@
 package org.julsz.smnt.auth
 
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.SecretKeyFactory
@@ -23,7 +24,8 @@ object PasswordHasher {
         val salt = Base64.getDecoder().decode(parts[1])
         val expected = Base64.getDecoder().decode(parts[2])
         val actual = pbkdf2(password.toCharArray(), salt, iterations, expected.size * 8)
-        return actual.contentEquals(expected)
+        // Constant-time comparison — don't leak how many leading bytes matched via timing.
+        return MessageDigest.isEqual(actual, expected)
     }
 
     private fun pbkdf2(password: CharArray, salt: ByteArray, iterations: Int, keyLengthBits: Int): ByteArray {

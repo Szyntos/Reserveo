@@ -12,12 +12,14 @@ import org.julsz.smnt.HolidayDto
 import org.julsz.smnt.ImportHolidaysRequest
 import org.julsz.smnt.ImportHolidaysResponse
 import org.julsz.smnt.auth.requireHotelAdmin
+import org.julsz.smnt.auth.requireReadScope
 import org.julsz.smnt.db.Holidays
 import java.time.LocalDate
 
 fun Route.holidayRoutes() {
     get("/holidays") {
         val hotelId = call.request.queryParameters["hotelId"]?.toIntOrNull()
+        if (!call.requireReadScope(hotelId)) return@get
         call.respond(queryHolidays(hotelId))
     }
 

@@ -39,7 +39,7 @@ private data class AppSettings(
     val timelineRowHeight: Float = 34f,
     val timelineLabelWidth: Float = 96f,
     val timelineShowRoomType: Boolean = true,
-    val serverMode: String = "deployment",
+    val serverMode: String = ServerMode.LOCALHOST,
     val customServerUrl: String = "",
     val savedPasswords: Map<String, String> = emptyMap(),
     val lastEmail: String = ""
@@ -74,7 +74,7 @@ private fun loadSettings(context: Context): AppSettings {
         timelineRowHeight     = p.getFloat("timelineRowHeight", 34f),
         timelineLabelWidth    = p.getFloat("timelineLabelWidth", 96f),
         timelineShowRoomType  = p.getBoolean("timelineShowRoomType", true),
-        serverMode            = p.getString("serverMode", "deployment") ?: "deployment",
+        serverMode            = migrateServerMode(p.getString("serverMode", ServerMode.LOCALHOST) ?: ServerMode.LOCALHOST),
         customServerUrl       = p.getString("customServerUrl", "") ?: "",
         savedPasswords        = decodeSavedPasswords(p.getString("savedPasswords", "") ?: ""),
         lastEmail             = p.getString("lastEmail", "") ?: ""
@@ -280,6 +280,7 @@ fun AppRoot() {
                             onCustomServerUrlChange = { customServerUrl = it },
                             savedPasswords          = savedPasswords,
                             onPasswordSaved         = { email, password -> savedPasswords = savedPasswords + (email to password); lastEmail = email },
+                            onForgetPassword        = { email -> savedPasswords = savedPasswords - email; lastEmail = email },
                             lastEmail               = lastEmail
                         )
                     currentUser!!.appRole == "admin" ->

@@ -12,6 +12,7 @@ import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.insert
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
+import org.julsz.smnt.auth.PasswordHasher
 import org.julsz.smnt.db.Guests
 import org.julsz.smnt.db.Hotels
 import org.julsz.smnt.db.RoomTypes
@@ -20,7 +21,12 @@ import org.julsz.smnt.db.UserHotelRoles
 import org.julsz.smnt.db.Users
 import java.time.LocalDateTime
 
-/** An authenticated JSON HTTP client for the test server, using Basic auth (bootstraps the password on first use). */
+/** A JSON HTTP client with no auth — for the login endpoint and unauthenticated-rejection tests. */
+fun ApplicationTestBuilder.anonJsonClient(): HttpClient =
+    createClient { install(ContentNegotiation) { json() } }
+
+/** An authenticated JSON HTTP client for the test server, using Basic auth. The password must
+ *  match the hash written by [insertUser] (default "pw"). */
 fun ApplicationTestBuilder.jsonClient(email: String, password: String = "pw"): HttpClient =
     createClient {
         install(ContentNegotiation) { json() }
@@ -35,11 +41,18 @@ fun ApplicationTestBuilder.jsonClient(email: String, password: String = "pw"): H
 // Defaults to global "admin" so existing route tests (written before hotel-scoped roles existed) keep
 // full access without needing a per-hotel role grant. Tests that specifically exercise hotel-role
 // restrictions should pass appRole = "user" and grant a role via insertUserHotelRole.
-fun insertUser(email: String, appRole: String = "admin", name: String = "Test User"): Int = transaction {
+// A password hash is always written (default "pw") so the Basic-auth test client authenticates.
+fun insertUser(
+    email: String,
+    appRole: String = "admin",
+    name: String = "Test User",
+    password: String = "pw",
+): Int = transaction {
     Users.insert {
         it[Users.name] = name
         it[Users.email] = email
         it[Users.appRole] = appRole
+        it[Users.passwordHash] = PasswordHasher.hash(password)
         it[Users.createdAt] = LocalDateTime.now()
     } get Users.id
 }

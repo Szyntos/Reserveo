@@ -11,6 +11,7 @@ import org.julsz.smnt.CreateRoomRequest
 import org.julsz.smnt.RoomDto
 import org.julsz.smnt.UpdateRoomRequest
 import org.julsz.smnt.auth.requireHotelAdmin
+import org.julsz.smnt.auth.requireReadScope
 import org.julsz.smnt.db.Hotels
 import org.julsz.smnt.db.Reservations
 import org.julsz.smnt.db.RoomBlocks
@@ -24,6 +25,7 @@ import java.time.LocalDateTime
 fun Route.roomRoutes() {
     get("/rooms") {
         val hotelId = call.request.queryParameters["hotelId"]?.toIntOrNull()
+        if (!call.requireReadScope(hotelId)) return@get
         call.respond(queryRooms(hotelId))
     }
 

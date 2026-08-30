@@ -58,6 +58,10 @@ fun DbViewerApp(client: HttpClient, onLogout: () -> Unit) {
     fun createUser(req: CreateUserRequest) = scope.postAndReload(client, "users", req,
         onError = { error = it }, onSuccess = { reload() })
 
+    fun resetUserPassword(userId: Int, password: String) =
+        scope.putAndReload(client, "users/$userId/password", SetPasswordRequest(password),
+            onError = { error = it }, onSuccess = { reload() })
+
     LaunchedEffect(Unit) { reload() }
 
     Column(Modifier.fillMaxSize()) {
@@ -103,7 +107,7 @@ fun DbViewerApp(client: HttpClient, onLogout: () -> Unit) {
                 1 -> RoomsTab(rooms, hotels, onCreate = ::createRoom)
                 2 -> GuestsTab(guests)
                 3 -> ReservationsTab(reservations)
-                4 -> UsersTab(users,         onCreate = ::createUser)
+                4 -> UsersTab(users,         onCreate = ::createUser, onResetPassword = ::resetUserPassword)
             }
     }
 }
@@ -274,27 +278,49 @@ private fun ReservationsTab(rows: List<ReservationDto>) = DataTable(
 // ─── Users ────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun UsersTab(rows: List<UserDto>, onCreate: (CreateUserRequest) -> Unit) {
-    var showDialog by remember { mutableStateOf(false) }
+private fun UsersTab(
+    rows: List<UserDto>,
+    onCreate: (CreateUserRequest) -> Unit,
+    onResetPassword: (userId: Int, password: String) -> Unit,
+) {
+    val s = LocalStrings.current
+    var showCreate by remember { mutableStateOf(false) }
+    var showReset  by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        TabToolbar { Button(onClick = { showDialog = true }) { Text("Register User") } }
+        TabToolbar {
+            OutlinedButton(onClick = { showReset = true }, enabled = rows.isNotEmpty()) { Text(s.userResetPassword) }
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = { showCreate = true }) { Text("Register User") }
+        }
         DataTable(
             headers = listOf("ID" to 45.dp, "Name" to 180.dp, "Email" to 240.dp,
                              "Role" to 80.dp, "Created" to 160.dp),
             rows = rows
         ) { u -> listOf(u.id.toString(), u.name, u.email, u.appRole, u.createdAt) }
     }
-    if (showDialog) CreateUserDialog(onDismiss = { showDialog = false }, onCreate = onCreate)
+    if (showCreate) CreateUserDialog(onDismiss = { showCreate = false }, onCreate = onCreate)
+    if (showReset) ResetPasswordDialog(
+        users = rows,
+        onDismiss = { showReset = false },
+        onReset = { id, pw -> onResetPassword(id, pw); showReset = false }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CreateUserDialog(onDismiss: () -> Unit, onCreate: (CreateUserRequest) -> Unit) {
+    val s = LocalStrings.current
     val roles = listOf("user", "admin")
     var name         by remember { mutableStateOf("") }
     var email        by remember { mutableStateOf("") }
+    var password     by remember { mutableStateOf("") }
+    var confirm      by remember { mutableStateOf("") }
     var selectedRole by remember { mutableStateOf("user") }
     var roleExpanded by remember { mutableStateOf(false) }
+
+    val tooShort = password.isNotEmpty() && password.length < 8
+    val mismatch = confirm.isNotEmpty() && confirm != password
+    val valid = name.isNotBlank() && email.isNotBlank() && password.length >= 8 && confirm == password
 
     AppAlertDialog(
         onDismissRequest = onDismiss,
@@ -303,6 +329,10 @@ private fun CreateUserDialog(onDismiss: () -> Unit, onCreate: (CreateUserRequest
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FormField("Name *", name, { name = it })
                 FormField("Email *", email, { email = it })
+                PasswordField(s.userPasswordLabel + " *", password, { password = it },
+                    error = if (tooShort) s.userPasswordTooShort else null)
+                PasswordField(s.userPasswordConfirmLabel + " *", confirm, { confirm = it },
+                    error = if (mismatch) s.userPasswordMismatch else null)
                 ExposedDropdownMenuBox(expanded = roleExpanded, onExpandedChange = { roleExpanded = it }) {
                     OutlinedTextField(
                         value = selectedRole,
@@ -327,13 +357,84 @@ private fun CreateUserDialog(onDismiss: () -> Unit, onCreate: (CreateUserRequest
         confirmButton = {
             Button(
                 onClick = {
-                    onCreate(CreateUserRequest(name.trim(), email.trim(), selectedRole))
+                    onCreate(CreateUserRequest(name.trim(), email.trim(), password, selectedRole))
                     onDismiss()
                 },
-                enabled = name.isNotBlank() && email.isNotBlank()
+                enabled = valid
             ) { Text("Register") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ResetPasswordDialog(
+    users: List<UserDto>,
+    onDismiss: () -> Unit,
+    onReset: (userId: Int, password: String) -> Unit,
+) {
+    val s = LocalStrings.current
+    var selected by remember { mutableStateOf(users.firstOrNull()) }
+    var expanded by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+    var confirm  by remember { mutableStateOf("") }
+
+    val tooShort = password.isNotEmpty() && password.length < 8
+    val mismatch = confirm.isNotEmpty() && confirm != password
+    val valid = selected != null && password.length >= 8 && confirm == password
+
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(s.userResetPassword) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+                    OutlinedTextField(
+                        value = selected?.email ?: "",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("User") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                        singleLine = true
+                    )
+                    ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        users.forEach { u ->
+                            DropdownMenuItem(
+                                text = { Text("${u.name} (${u.email})") },
+                                onClick = { selected = u; expanded = false }
+                            )
+                        }
+                    }
+                }
+                PasswordField(s.userPasswordLabel, password, { password = it },
+                    error = if (tooShort) s.userPasswordTooShort else null)
+                PasswordField(s.userPasswordConfirmLabel, confirm, { confirm = it },
+                    error = if (mismatch) s.userPasswordMismatch else null)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { selected?.let { onReset(it.id, password) } },
+                enabled = valid
+            ) { Text(s.userResetPassword) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun PasswordField(label: String, value: String, onValueChange: (String) -> Unit, error: String?) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = true,
+        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+        isError = error != null,
+        supportingText = error?.let { { Text(it) } },
+        modifier = Modifier.fillMaxWidth()
     )
 }
 
@@ -434,6 +535,24 @@ private inline fun <reified T : Any> CoroutineScope.postAndReload(
             setBody(body)
         }
         onSuccess()
+    } catch (e: Exception) {
+        onError(e.message ?: "Unknown error")
+    }
+}
+
+private inline fun <reified T : Any> CoroutineScope.putAndReload(
+    client: HttpClient,
+    path: String,
+    body: T,
+    crossinline onError: (String) -> Unit,
+    crossinline onSuccess: () -> Unit
+) = launch {
+    try {
+        val res = client.put("$BASE_URL/api/$path") {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+        if (res.status.isSuccess()) onSuccess() else onError("Server returned ${res.status}")
     } catch (e: Exception) {
         onError(e.message ?: "Unknown error")
     }
