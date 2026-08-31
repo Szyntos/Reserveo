@@ -406,6 +406,28 @@ interface AppStrings {
     val statsCalendarHeatmap: String
     val statsGradientLegendLow: String
     val statsGradientLegendHigh: String
+    // Repeat guests, market mix, block losses, lead time, forward cycle
+    val statsRepeatGuests: String
+    val statsRepeatLabel: String
+    val statsFirstTimeLabel: String
+    fun statsRepeatSummary(arrivalsPct: Int, revenuePct: Int): String
+    val statsNationalityMix: String
+    val statsNationalityUnknown: String
+    val statsBlockedNights: String
+    val statsBlockNoReason: String
+    fun statsBlockedSummary(nights: Long, capacityPct: Int, revenue: String): String
+    val statsLeadTime: String
+    fun statsLeadTimeSummary(medianDays: Int, avgDays: Int): String
+    val statsLeadSameDay: String
+    val statsLeadWeek: String
+    val statsLeadMonth: String
+    val statsLeadQuarter: String
+    val statsLeadFar: String
+    val statsForwardTitle: String
+    fun statsForwardSubtitle(cycleLabel: String): String
+    val statsForwardVsLastYear: String
+    fun statsForwardPickup(count: Int, days: Int): String
+    val statsForwardNoData: String
 
     // Dashboard — overdue panes
     val overdueCheckIns: String
@@ -892,6 +914,30 @@ object EnglishStrings : AppStrings {
     override val statsCalendarHeatmap   = "Occupancy calendar"
     override val statsGradientLegendLow  = "Empty"
     override val statsGradientLegendHigh = "Fully booked"
+    override val statsRepeatGuests      = "Repeat guests"
+    override val statsRepeatLabel       = "Returning"
+    override val statsFirstTimeLabel    = "First-time"
+    override fun statsRepeatSummary(arrivalsPct: Int, revenuePct: Int) =
+        "Returning guests: $arrivalsPct% of arrivals, $revenuePct% of revenue"
+    override val statsNationalityMix    = "Guest nationality mix"
+    override val statsNationalityUnknown = "Unknown"
+    override val statsBlockedNights     = "Lost nights — room blocks"
+    override val statsBlockNoReason     = "No reason given"
+    override fun statsBlockedSummary(nights: Long, capacityPct: Int, revenue: String) =
+        "$nights room-nights blocked · $capacityPct% of capacity · ≈ $revenue lost at current ADR"
+    override val statsLeadTime          = "Booking lead time"
+    override fun statsLeadTimeSummary(medianDays: Int, avgDays: Int) =
+        "Median $medianDays days before arrival · average $avgDays"
+    override val statsLeadSameDay       = "Same day"
+    override val statsLeadWeek          = "1–7 days"
+    override val statsLeadMonth         = "8–30 days"
+    override val statsLeadQuarter       = "31–90 days"
+    override val statsLeadFar           = "90+ days"
+    override val statsForwardTitle      = "Next cycle — on the books"
+    override fun statsForwardSubtitle(cycleLabel: String) = "Bookings already entered for $cycleLabel"
+    override val statsForwardVsLastYear = "Deltas compared with the same cycle one year ago"
+    override fun statsForwardPickup(count: Int, days: Int) = "$count booked in the last $days days"
+    override val statsForwardNoData     = "No forward bookings yet"
     override val overdueCheckIns   = "Overdue Check-ins"
     override val noOverdueCheckIns = "No overdue check-ins"
     override val overdueCheckOuts   = "Overdue Check-outs"
@@ -1400,6 +1446,30 @@ object PolishStrings : AppStrings {
     override val statsCalendarHeatmap   = "Kalendarz obłożenia"
     override val statsGradientLegendLow  = "Puste"
     override val statsGradientLegendHigh = "Pełne obłożenie"
+    override val statsRepeatGuests      = "Goście powracający"
+    override val statsRepeatLabel       = "Powracający"
+    override val statsFirstTimeLabel    = "Pierwszy pobyt"
+    override fun statsRepeatSummary(arrivalsPct: Int, revenuePct: Int) =
+        "Goście powracający: $arrivalsPct% przyjazdów, $revenuePct% przychodu"
+    override val statsNationalityMix    = "Kraje pochodzenia gości"
+    override val statsNationalityUnknown = "Nieznane"
+    override val statsBlockedNights     = "Utracone noce — blokady pokoi"
+    override val statsBlockNoReason     = "Bez podanego powodu"
+    override fun statsBlockedSummary(nights: Long, capacityPct: Int, revenue: String) =
+        "$nights pokojo-nocy zablokowanych · $capacityPct% pojemności · ≈ $revenue utracone przy bieżącym ADR"
+    override val statsLeadTime          = "Wyprzedzenie rezerwacji"
+    override fun statsLeadTimeSummary(medianDays: Int, avgDays: Int) =
+        "Mediana $medianDays dni przed przyjazdem · średnio $avgDays"
+    override val statsLeadSameDay       = "Tego samego dnia"
+    override val statsLeadWeek          = "1–7 dni"
+    override val statsLeadMonth         = "8–30 dni"
+    override val statsLeadQuarter       = "31–90 dni"
+    override val statsLeadFar           = "ponad 90 dni"
+    override val statsForwardTitle      = "Następny cykl — stan rezerwacji"
+    override fun statsForwardSubtitle(cycleLabel: String) = "Rezerwacje już wprowadzone na $cycleLabel"
+    override val statsForwardVsLastYear = "Zmiany względem tego samego cyklu rok temu"
+    override fun statsForwardPickup(count: Int, days: Int) = "$count zarezerwowanych w ciągu ostatnich $days dni"
+    override val statsForwardNoData     = "Brak rezerwacji na przyszły okres"
     override val overdueCheckIns   = "Zaległe zameldowania"
     override val noOverdueCheckIns = "Brak zaległych zameldowań"
     override val overdueCheckOuts   = "Zaległe wymeldowania"

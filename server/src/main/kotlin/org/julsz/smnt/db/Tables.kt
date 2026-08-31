@@ -177,6 +177,8 @@ object Reservations : Table("reservations") {
     })
     val sourceName          = varchar("source_name", 255).nullable()
     val externalRef         = varchar("external_ref", 255).nullable()
+    // Populated by the DB default (NOW()) on insert; never written from the app.
+    val createdAt           = datetime("created_at")
     override val primaryKey = PrimaryKey(id)
 }
 

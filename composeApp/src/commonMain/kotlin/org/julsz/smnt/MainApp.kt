@@ -147,6 +147,9 @@ private data class RoomFit(
 
 private data class BarData(val total: Int, val segments: List<Pair<String, Int>>)
 
+/** Window (days) for the "booked in the last N days" pickup line on the next-cycle card. */
+private const val FORWARD_PICKUP_DAYS = 14
+
 private val HIST_COLORS = listOf(
     Color(0xFF5C6BC0), Color(0xFF26A69A), Color(0xFFEF5350),
     Color(0xFFAB47BC), Color(0xFFFF7043), Color(0xFF66BB6A),
@@ -1522,6 +1525,8 @@ private fun StatisticsPage(client: HttpClient, hotel: UserHotelRoleDto) {
     var rooms        by remember { mutableStateOf<List<RoomDto>>(emptyList()) }
     var payouts      by remember { mutableStateOf<List<ChannelPayoutDto>>(emptyList()) }
     var overrideList by remember { mutableStateOf<List<ChannelPayoutOverrideDto>>(emptyList()) }
+    var guests       by remember { mutableStateOf<List<GuestDto>>(emptyList()) }
+    var roomBlocks   by remember { mutableStateOf<List<RoomBlockDto>>(emptyList()) }
     var loading      by remember { mutableStateOf(true) }
 
     LaunchedEffect(hotel.hotelId) {
@@ -1532,6 +1537,8 @@ private fun StatisticsPage(client: HttpClient, hotel: UserHotelRoleDto) {
                 .filter { it.archivedAt == null }
             payouts      = client.get("$BASE_URL/api/channel-payouts?hotelId=${hotel.hotelId}").body()
             overrideList = client.get("$BASE_URL/api/channel-payout-overrides?hotelId=${hotel.hotelId}").body()
+            guests       = client.get("$BASE_URL/api/guests?hotelId=${hotel.hotelId}").body()
+            roomBlocks   = client.get("$BASE_URL/api/room-blocks?hotelId=${hotel.hotelId}").body()
         } catch (e: Exception) {
             snackbar.showSnackbar(s.friendlyError(e))
         }
@@ -1548,7 +1555,9 @@ private fun StatisticsPage(client: HttpClient, hotel: UserHotelRoleDto) {
                     reservations = reservations,
                     rooms        = rooms,
                     payouts      = payouts,
-                    overrideList = overrideList
+                    overrideList = overrideList,
+                    guests       = guests,
+                    roomBlocks   = roomBlocks
                 )
                 Spacer(Modifier.height(16.dp))
             }
@@ -1565,10 +1574,13 @@ private fun StatisticsSection(
     reservations: List<ReservationDto>,
     rooms: List<RoomDto>,
     payouts: List<ChannelPayoutDto>,
-    overrideList: List<ChannelPayoutOverrideDto>
+    overrideList: List<ChannelPayoutOverrideDto>,
+    guests: List<GuestDto> = emptyList(),
+    roomBlocks: List<RoomBlockDto> = emptyList()
 ) {
     val s     = LocalStrings.current
     val today = remember { LocalDate.now() }
+    val guestsById = remember(guests) { guests.associateBy { it.id } }
 
     // The reporting window is defined as [bucketSpan] whole calendar buckets ending with the one that
     // starts on [lastBucketStart]; [rangeAnchor] only decides whether the trailing bucket is clipped at
@@ -1748,6 +1760,69 @@ private fun StatisticsSection(
 
     val payoutIntegrity = remember(reservations, overrideList) {
         computePayoutIntegrity(reservations, PayoutOverrides.from(overrideList))
+    }
+
+    val hasCreatedAt = remember(reservations) { reservations.any { it.createdAt != null } }
+
+    val repeatGuests = remember(active, reservations, rangeStart, rangeEndExclusive) {
+        computeRepeatGuests(active, reservations, rangeStart, rangeEndExclusive)
+    }
+
+    val nationalityMix = remember(active, guestsById, rangeStart, rangeEndExclusive, s) {
+        computeNationalityMix(active, guestsById, rangeStart, rangeEndExclusive, s.statsNationalityUnknown)
+    }
+
+    val blockLoss = remember(roomBlocks, filteredRoomIds, filteredRooms, rangeStart, rangeEndExclusive, kpis, s) {
+        computeBlockLoss(
+            roomBlocks, filteredRoomIds, filteredRooms.size,
+            rangeStart, rangeEndExclusive, kpis.adr, s.statsBlockNoReason
+        )
+    }
+
+    val leadTime = remember(active, rangeStart, rangeEndExclusive, s) {
+        computeLeadTime(
+            active, rangeStart, rangeEndExclusive,
+            listOf(s.statsLeadSameDay, s.statsLeadWeek, s.statsLeadMonth, s.statsLeadQuarter, s.statsLeadFar)
+        )
+    }
+
+    // "Next cycle" — the calendar bucket right after the current window's trailing bucket
+    // (or, for a custom range, an equal-length span immediately after it).
+    val (fwdStart, fwdEndExclusive, fwdLabel) = remember(
+        rangeStart, rangeEndExclusive, bucket, lastBucketStart, isCustomRange, s.locale
+    ) {
+        if (isCustomRange) {
+            val len = rangeEndExclusive.toEpochDay() - rangeStart.toEpochDay()
+            val start = rangeEndExclusive
+            val end = start.plusDays(len)
+            Triple(
+                start, end,
+                "${start.dayOfMonth} ${start.month.getDisplayName(TextStyle.SHORT, s.locale)} – " +
+                    "${end.minusDays(1).dayOfMonth} ${end.minusDays(1).month.getDisplayName(TextStyle.SHORT, s.locale)}"
+            )
+        } else {
+            val start = shiftBuckets(lastBucketStart, bucket, 1)
+            Triple(start, shiftBuckets(lastBucketStart, bucket, 2), bucketLabel(start, bucket, s.locale))
+        }
+    }
+    val forwardKpis = remember(roomSourceFiltered, active, filteredRooms, fwdStart, fwdEndExclusive) {
+        computeKpisForWindow(roomSourceFiltered, active, filteredRooms, fwdStart, fwdEndExclusive)
+    }
+    val forwardLastYear = remember(roomSourceFiltered, active, filteredRooms, fwdStart, fwdEndExclusive) {
+        computeKpisForWindow(
+            roomSourceFiltered, active, filteredRooms,
+            fwdStart.minusYears(1), fwdEndExclusive.minusYears(1)
+        )
+    }
+    val forwardPickup = remember(active, fwdStart, fwdEndExclusive, hasCreatedAt, today) {
+        if (!hasCreatedAt) null
+        else active.count { r ->
+            val ci = LocalDate.parse(r.checkInDate)
+            if (ci.isBefore(fwdStart) || !ci.isBefore(fwdEndExclusive)) return@count false
+            val created = r.createdAt?.takeIf { it.length >= 10 }
+                ?.let { runCatching { LocalDate.parse(it.substring(0, 10)) }.getOrNull() } ?: return@count false
+            created.toEpochDay() >= today.minusDays(FORWARD_PICKUP_DAYS.toLong()).toEpochDay()
+        }
     }
 
     val healthAlerts = remember(kpis, comparisonKpis, payoutIntegrity, s) {
@@ -1990,6 +2065,23 @@ private fun StatisticsSection(
 
         Spacer(Modifier.height(4.dp))
 
+        Text(s.statsForwardTitle, style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ForwardCycleCard(fwdLabel, forwardKpis, forwardLastYear, forwardPickup)
+
+        Spacer(Modifier.height(4.dp))
+
+        if (hasCreatedAt && leadTime.hasData) {
+            Text(s.statsLeadTime, style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(s.statsLeadTimeSummary(leadTime.medianDays, leadTime.avgDays),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
+            Spacer(Modifier.height(4.dp))
+            BreakdownBars(leadTime.buckets) { "${it.roundToInt()}" }
+            Spacer(Modifier.height(4.dp))
+        }
+
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(s.statsTrends, style = MaterialTheme.typography.labelMedium,
@@ -2069,6 +2161,29 @@ private fun StatisticsSection(
             Spacer(Modifier.height(4.dp))
         }
 
+        if (repeatGuests.hasData) {
+            Text(s.statsRepeatGuests, style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(s.statsRepeatSummary(repeatGuests.arrivalsPct, repeatGuests.revenuePct),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
+            Spacer(Modifier.height(4.dp))
+            BreakdownBars(
+                listOf(
+                    s.statsRepeatLabel    to repeatGuests.repeatArrivals.toDouble(),
+                    s.statsFirstTimeLabel to (repeatGuests.totalArrivals - repeatGuests.repeatArrivals).toDouble()
+                )
+            ) { "${it.roundToInt()}" }
+            Spacer(Modifier.height(4.dp))
+        }
+
+        if (nationalityMix.isNotEmpty() && guestsById.isNotEmpty()) {
+            Text(s.statsNationalityMix, style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            BreakdownBars(nationalityMix.map { it.first to it.second.toDouble() }) { "${it.roundToInt()}" }
+            Spacer(Modifier.height(4.dp))
+        }
+
         if (dailyOccupancy.isNotEmpty()) {
             Text(s.statsCalendarHeatmap, style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2089,6 +2204,22 @@ private fun StatisticsSection(
             Text(s.statsWeekdayBreakdown, style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             WeekdayBreakdownBars(weekdayStats)
+            Spacer(Modifier.height(4.dp))
+        }
+
+        if (blockLoss.hasData) {
+            Text(s.statsBlockedNights, style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                s.statsBlockedSummary(
+                    blockLoss.totalNights, blockLoss.capacityPct,
+                    "${"%.0f".format(blockLoss.revenueEquivalent)} PLN"
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+            )
+            Spacer(Modifier.height(4.dp))
+            BreakdownBars(blockLoss.nightsByReason.map { it.first to it.second.toDouble() }) { "${it.roundToInt()}" }
             Spacer(Modifier.height(4.dp))
         }
 
@@ -2382,6 +2513,156 @@ private fun computeDailyOccupancy(
         }
     }
     return (0 until days).map { i -> spanStart.plusDays(i.toLong()) to (counts[i].toDouble() / rooms.size) }
+}
+
+/** Label for a single calendar bucket starting on [start] — same scheme as [buildPeriods]. */
+private fun bucketLabel(start: LocalDate, bucket: StatBucket, locale: java.util.Locale): String = when (bucket) {
+    StatBucket.Week    -> "${start.dayOfMonth} ${start.month.getDisplayName(TextStyle.SHORT, locale)}"
+    StatBucket.Month   -> "${start.month.getDisplayName(TextStyle.SHORT, locale)} ${start.year}"
+    StatBucket.Quarter -> "Q${(start.monthValue - 1) / 3 + 1} ${start.year}"
+}
+
+// ─── Repeat guests ────────────────────────────────────────────────────────────
+
+private data class RepeatGuestStats(
+    val repeatArrivals: Int, val totalArrivals: Int,
+    val repeatRevenue: Double, val totalRevenue: Double
+) {
+    val hasData get() = totalArrivals > 0
+    val arrivalsPct get() = if (totalArrivals > 0) repeatArrivals * 100 / totalArrivals else 0
+    val revenuePct  get() = if (totalRevenue > 0.0) (repeatRevenue * 100 / totalRevenue).roundToInt() else 0
+}
+
+/**
+ * A window arrival counts as "returning" when that guest has an earlier (strictly-before)
+ * non-cancelled stay anywhere in [allHistory] — so it survives date edits and filter changes.
+ */
+private fun computeRepeatGuests(
+    windowArrivals: List<ReservationDto>,
+    allHistory: List<ReservationDto>,
+    spanStart: LocalDate, spanEndExclusive: LocalDate
+): RepeatGuestStats {
+    val firstStayByGuest = HashMap<Int, LocalDate>()
+    allHistory.forEach { r ->
+        if (r.status == "cancelled" || r.status == "no_show") return@forEach
+        val ci = LocalDate.parse(r.checkInDate)
+        val cur = firstStayByGuest[r.guestId]
+        if (cur == null || ci.isBefore(cur)) firstStayByGuest[r.guestId] = ci
+    }
+    var ra = 0; var ta = 0; var rr = 0.0; var tr = 0.0
+    windowArrivals.forEach { r ->
+        val ci = LocalDate.parse(r.checkInDate)
+        if (ci.isBefore(spanStart) || !ci.isBefore(spanEndExclusive)) return@forEach
+        val rev = r.totalAmount ?: 0.0
+        ta++; tr += rev
+        val first = firstStayByGuest[r.guestId]
+        if (first != null && first.isBefore(ci)) { ra++; rr += rev }
+    }
+    return RepeatGuestStats(ra, ta, rr, tr)
+}
+
+// ─── Guest nationality mix ────────────────────────────────────────────────────
+
+private fun computeNationalityMix(
+    windowArrivals: List<ReservationDto>,
+    guestsById: Map<Int, GuestDto>,
+    spanStart: LocalDate, spanEndExclusive: LocalDate,
+    unknownLabel: String
+): List<Pair<String, Int>> {
+    val acc = HashMap<String, Int>()
+    windowArrivals.forEach { r ->
+        val ci = LocalDate.parse(r.checkInDate)
+        if (ci.isBefore(spanStart) || !ci.isBefore(spanEndExclusive)) return@forEach
+        val g = guestsById[r.guestId]
+        val key = g?.nationality?.takeIf { it.isNotBlank() }
+            ?: g?.countryCode?.takeIf { it.isNotBlank() }
+            ?: unknownLabel
+        acc[key] = (acc[key] ?: 0) + 1
+    }
+    return acc.toList().sortedByDescending { it.second }.take(10)
+}
+
+// ─── Lost nights from room blocks ─────────────────────────────────────────────
+
+private data class BlockLossStats(
+    val nightsByReason: List<Pair<String, Long>>,
+    val totalNights: Long,
+    val availableNights: Long,
+    val revenueEquivalent: Double
+) {
+    val hasData get() = totalNights > 0
+    val capacityPct get() = if (availableNights > 0) (totalNights * 100 / availableNights).toInt() else 0
+}
+
+private fun computeBlockLoss(
+    blocks: List<RoomBlockDto>,
+    roomIds: Set<Int>,
+    roomCount: Int,
+    spanStart: LocalDate, spanEndExclusive: LocalDate,
+    adr: Double,
+    noReasonLabel: String
+): BlockLossStats {
+    val spanDays = (spanEndExclusive.toEpochDay() - spanStart.toEpochDay()).coerceAtLeast(0)
+    val acc = HashMap<String, Long>()
+    var total = 0L
+    blocks.forEach { b ->
+        if (b.roomId !in roomIds) return@forEach
+        val f = LocalDate.parse(b.fromDate)
+        val t = LocalDate.parse(b.toDate) // half-open [from, to), same as reservations
+        val nights = (minOf(t, spanEndExclusive).toEpochDay() - maxOf(f, spanStart).toEpochDay()).coerceAtLeast(0)
+        if (nights <= 0) return@forEach
+        val key = b.reason?.takeIf { it.isNotBlank() } ?: noReasonLabel
+        acc[key] = (acc[key] ?: 0) + nights
+        total += nights
+    }
+    return BlockLossStats(
+        acc.toList().sortedByDescending { it.second },
+        total,
+        roomCount.toLong() * spanDays,
+        total * adr
+    )
+}
+
+// ─── Booking lead time (needs createdAt) ──────────────────────────────────────
+
+private data class LeadTimeStats(
+    val medianDays: Int, val avgDays: Int,
+    val buckets: List<Pair<String, Double>>,
+    val sampleSize: Int
+) {
+    val hasData get() = sampleSize > 0
+}
+
+/** [bucketLabels] must have 5 entries: same-day, 1–7, 8–30, 31–90, 90+. */
+private fun computeLeadTime(
+    windowArrivals: List<ReservationDto>,
+    spanStart: LocalDate, spanEndExclusive: LocalDate,
+    bucketLabels: List<String>
+): LeadTimeStats {
+    val leads = ArrayList<Long>()
+    windowArrivals.forEach { r ->
+        val created = r.createdAt?.takeIf { it.length >= 10 }
+            ?.let { runCatching { LocalDate.parse(it.substring(0, 10)) }.getOrNull() } ?: return@forEach
+        val ci = LocalDate.parse(r.checkInDate)
+        if (ci.isBefore(spanStart) || !ci.isBefore(spanEndExclusive)) return@forEach
+        val d = ci.toEpochDay() - created.toEpochDay()
+        if (d >= 0) leads.add(d)
+    }
+    if (leads.isEmpty()) return LeadTimeStats(0, 0, emptyList(), 0)
+    val sorted = leads.sorted()
+    val median = sorted[sorted.size / 2].toInt()
+    val avg = (leads.sum().toDouble() / leads.size).roundToInt()
+    val b = LongArray(5)
+    leads.forEach { d ->
+        b[when {
+            d <= 0L  -> 0
+            d <= 7L  -> 1
+            d <= 30L -> 2
+            d <= 90L -> 3
+            else     -> 4
+        }]++
+    }
+    return LeadTimeStats(median, avg, bucketLabels.mapIndexed { i, l -> l to b[i].toDouble() }, leads.size)
 }
 
 // Viridis — the perceptually-uniform, colorblind-safe sequential colormap developed for
@@ -3019,6 +3300,74 @@ private fun WeekdayBreakdownBars(stats: List<WeekdayStat>) {
                     Text("${"%.0f".format(st.adr)} PLN", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ForwardCycleCard(
+    cycleLabel: String,
+    fwd: StatsKpis,
+    lastYear: StatsKpis?,
+    pickup: Int?
+) {
+    val s  = LocalStrings.current
+    val cs = MaterialTheme.colorScheme
+
+    data class M(val label: String, val value: String, val deltaText: String?, val good: Boolean)
+
+    fun ratioDelta(cur: Double, prev: Double): Pair<String, Boolean>? {
+        if (lastYear == null || prev <= 0.0) return null
+        val d = (cur - prev) / prev
+        return ((if (d >= 0) "▲" else "▼") + " ${(kotlin.math.abs(d) * 100).roundToInt()}%") to (d >= 0)
+    }
+    fun ppDelta(cur: Double, prev: Double): Pair<String, Boolean>? {
+        if (lastYear == null) return null
+        val d = (cur - prev) * 100
+        return ((if (d >= 0) "▲" else "▼") + " ${kotlin.math.abs(d).roundToInt()} pp") to (d >= 0)
+    }
+
+    val occD = ppDelta(fwd.occupancyRate, lastYear?.occupancyRate ?: 0.0)
+    val revD = ratioDelta(fwd.revenue, lastYear?.revenue ?: 0.0)
+    val adrD = ratioDelta(fwd.adr, lastYear?.adr ?: 0.0)
+    val metrics = listOf(
+        M(s.statsKpiOccupancy, "${(fwd.occupancyRate * 100).roundToInt()}%", occD?.first, occD?.second ?: true),
+        M(s.statsKpiRevenue, "${"%.0f".format(fwd.revenue)} PLN", revD?.first, revD?.second ?: true),
+        M(s.statsKpiAdr, "${"%.0f".format(fwd.adr)} PLN", adrD?.first, adrD?.second ?: true)
+    )
+
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(cs.surfaceVariant).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(s.statsForwardSubtitle(cycleLabel), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+        if (fwd.revenue <= 0.0 && fwd.occupancyRate <= 0.0) {
+            Text(s.statsForwardNoData, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        } else {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                metrics.forEach { m ->
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(m.label, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1)
+                        Text(m.value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                        if (m.deltaText != null) {
+                            Text(m.deltaText, style = MaterialTheme.typography.labelSmall,
+                                color = if (m.good) Color(0xFF2E7D32) else Color(0xFFC62828), maxLines = 1)
+                        }
+                    }
+                }
+            }
+            if (pickup != null) {
+                Text(s.statsForwardPickup(pickup, FORWARD_PICKUP_DAYS),
+                    style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+            }
+            if (lastYear != null) {
+                Text(s.statsForwardVsLastYear,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = cs.onSurfaceVariant.copy(alpha = 0.7f))
             }
         }
     }

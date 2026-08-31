@@ -86,7 +86,9 @@ data class ReservationDto(
     val priceAdjustments: List<ReservationPriceAdjustmentDto> = emptyList(),
     val source: String = "private",
     val sourceName: String? = null,
-    val externalRef: String? = null
+    val externalRef: String? = null,
+    /** When the booking was entered into the system (ISO-8601). Drives lead-time / pace stats. */
+    val createdAt: String? = null
 )
 
 @Serializable

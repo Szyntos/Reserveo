@@ -197,6 +197,9 @@ private fun createReservation(req: CreateReservationRequest): ReservationDto = t
         it[Reservations.externalRef]         = req.externalRef
     } get Reservations.id
 
+    val createdAt = Reservations.selectAll().where { Reservations.id eq newId }
+        .first()[Reservations.createdAt].toString()
+
     val savedSegments = req.priceSegments.map { seg ->
         val segId = ReservationPriceSegments.insert {
             it[ReservationPriceSegments.reservationId]          = newId
@@ -239,7 +242,8 @@ private fun createReservation(req: CreateReservationRequest): ReservationDto = t
         priceAdjustments    = emptyList(),
         source      = req.source,
         sourceName  = req.sourceName,
-        externalRef = req.externalRef
+        externalRef = req.externalRef,
+        createdAt   = createdAt
     )
 }
 
@@ -401,5 +405,6 @@ private fun ResultRow.toDto(
     priceAdjustments    = adjustments,
     source      = this[Reservations.sourceType],
     sourceName  = this[Reservations.sourceName],
-    externalRef = this[Reservations.externalRef]
+    externalRef = this[Reservations.externalRef],
+    createdAt   = this[Reservations.createdAt].toString()
 )
