@@ -253,17 +253,17 @@ fun LoginScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .background(cs.background),
-        contentAlignment = Alignment.Center
+            .background(cs.background)
     ) {
-        Box(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.TopEnd) {
-            TextButton(
-                onClick = { showSettings = true },
-                modifier = Modifier.padding(12.dp)
-            ) {
-                Text("⚙", style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant)
-            }
-        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
+                .padding(vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
         Card(
             modifier  = Modifier.width(400.dp),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -343,6 +343,16 @@ fun LoginScreen(
                         }
                     }
                 }
+            }
+        }
+        }
+
+        Box(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.TopEnd) {
+            TextButton(
+                onClick = { showSettings = true },
+                modifier = Modifier.padding(12.dp)
+            ) {
+                Text("⚙", style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant)
             }
         }
     }

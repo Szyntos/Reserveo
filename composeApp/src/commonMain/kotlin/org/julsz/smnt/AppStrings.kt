@@ -938,7 +938,7 @@ object EnglishStrings : AppStrings {
     override val payoutAnomalyWarning     =
         "This rate is outside the usual range — check the amount, or whether a reservation total is missing."
     override val payoutAttributionNote    =
-        "Booking pays every Thursday, so a stay is settled by the first Thursday after check-out. A stay ending 28.06 is paid on 02.07 and counts toward July."
+        "Booking pays every Thursday, so a stay is settled by the first Thursday after check-out."
     override val payoutHeaderExpand       = "Show info"
     override val payoutHeaderCollapse     = "Hide info"
     override val payoutSettledByMonth     = "Settled by"
@@ -1446,7 +1446,7 @@ object PolishStrings : AppStrings {
     override val payoutAnomalyWarning     =
         "Ta stawka odbiega od normy — sprawdź kwotę albo czy w którejś rezerwacji nie brakuje ceny."
     override val payoutAttributionNote    =
-        "Booking wypłaca w każdy czwartek, więc pobyt rozlicza pierwszy czwartek po wymeldowaniu. Pobyt kończący się 28.06 jest wypłacany 02.07 i liczy się do lipca."
+        "Booking wypłaca w każdy czwartek, więc pobyt rozlicza pierwszy czwartek po wymeldowaniu."
     override val payoutHeaderExpand       = "Pokaż opis"
     override val payoutHeaderCollapse     = "Ukryj opis"
     override val payoutSettledByMonth     = "Rozliczane przez"
