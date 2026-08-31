@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.request.*
@@ -56,6 +57,19 @@ private fun alignBucketStart(date: LocalDate, bucket: StatBucket): LocalDate = w
     StatBucket.Week    -> date.with(DayOfWeek.MONDAY)
     StatBucket.Month   -> date.withDayOfMonth(1)
     StatBucket.Quarter -> LocalDate.of(date.year, ((date.monthValue - 1) / 3) * 3 + 1, 1)
+}
+
+/** Moves a bucket-aligned date by [n] whole buckets (may be negative). Keeps calendar alignment. */
+private fun shiftBuckets(alignedStart: LocalDate, bucket: StatBucket, n: Int): LocalDate = when (bucket) {
+    StatBucket.Week    -> alignedStart.plusWeeks(n.toLong())
+    StatBucket.Month   -> alignedStart.plusMonths(n.toLong())
+    StatBucket.Quarter -> alignedStart.plusMonths(n.toLong() * 3)
+}
+
+private fun StatBucket.abbr(s: AppStrings): String = when (this) {
+    StatBucket.Week    -> s.statsBucketWeekAbbr
+    StatBucket.Month   -> s.statsBucketMonthAbbr
+    StatBucket.Quarter -> s.statsBucketQuarterAbbr
 }
 
 /** Walks calendar-aligned buckets covering [rangeStart, rangeEndExclusive), clipping the first/last to the range. */
@@ -100,6 +114,36 @@ private fun overlapNightsAndRevenue(
 }
 
 private enum class HistGroup { All, ByType, OneRoom }
+
+/**
+ * One room's booked capacity vs. how many guests actually stay in it. [suggestedCapacity] is
+ * the smallest size the room could be re-listed as while still keeping ~all of its revenue —
+ * driven by where the revenue actually sits, not the mean party size (which a few small
+ * bookings can drag down even when the top bunk still earns well).
+ */
+private data class RoomFit(
+    val label: String,
+    val capacity: Int,
+    val avgGuests: Double,
+    val revenue: Double,
+    val roomNights: Long,
+    /** Revenue per actual party size, one entry for every 1..capacity slot. */
+    val revenueByPartySize: Map<Int, Double>
+) {
+    // How much revenue we'd forfeit by capping the room at each smaller size, from the top down.
+    val suggestedCapacity: Int = run {
+        if (revenue <= 0.0) return@run capacity
+        var forfeited = 0.0
+        var p = capacity
+        while (p > 1) {
+            forfeited += revenueByPartySize[p] ?: 0.0
+            if (forfeited / revenue > 0.10) break
+            p--
+        }
+        p
+    }
+    val suggestDownsize: Boolean = suggestedCapacity < capacity && roomNights >= 5
+}
 
 private data class BarData(val total: Int, val segments: List<Pair<String, Int>>)
 
@@ -1526,11 +1570,15 @@ private fun StatisticsSection(
     val s     = LocalStrings.current
     val today = remember { LocalDate.now() }
 
-    var bucket          by remember { mutableStateOf(StatBucket.Month) }
-    var rangeStart       by remember { mutableStateOf(alignBucketStart(today, StatBucket.Month).minusMonths(2)) }
-    var rangeEnd         by remember { mutableStateOf(today) }
-    var showRangePicker  by remember { mutableStateOf(false) }
+    // The reporting window is defined as [bucketSpan] whole calendar buckets ending with the one that
+    // starts on [lastBucketStart]; [rangeAnchor] only decides whether the trailing bucket is clipped at
+    // today or shown in full. A non-null [customRange] overrides all of that with arbitrary days.
+    var bucket           by remember { mutableStateOf(StatBucket.Month) }
+    var bucketSpan       by remember { mutableStateOf(3) }
+    var lastBucketStart  by remember { mutableStateOf(alignBucketStart(today, StatBucket.Month)) }
     var rangeAnchor      by remember { mutableStateOf(RangeAnchor.Today) }
+    var customRange      by remember { mutableStateOf<Pair<LocalDate, LocalDate>?>(null) }
+    var showRangePicker  by remember { mutableStateOf(false) }
     var compareMode      by remember { mutableStateOf(CompareMode.PreviousPeriod) }
     var histGroup        by remember { mutableStateOf(HistGroup.All) }
     var selectedRoom     by remember { mutableStateOf<RoomDto?>(null) }
@@ -1540,16 +1588,24 @@ private fun StatisticsSection(
     var statusScope      by remember { mutableStateOf(StatusScope.AllActive) }
     var trendMetric      by remember { mutableStateOf(TrendMetric.Occupancy) }
 
-    val rangeEndExclusive = remember(rangeEnd) { rangeEnd.plusDays(1) }
-    val anchorEnd = if (rangeAnchor == RangeAnchor.Today) today else today.withDayOfMonth(today.lengthOfMonth())
+    val isCustomRange = customRange != null
 
-    // Re-snaps the visible window's end to the current anchor whenever the toggle changes,
-    // keeping the window length fixed — so flipping the toggle updates the range picker immediately.
-    LaunchedEffect(rangeAnchor) {
-        val len = rangeEnd.toEpochDay() - rangeStart.toEpochDay()
-        rangeEnd = anchorEnd
-        rangeStart = anchorEnd.minusDays(len)
+    // Derived, never stored: recomputed from the window state so navigation, bucket switches and the
+    // anchor toggle can never drift out of calendar alignment or fight each other through a side effect.
+    val (rangeStart, rangeEndExclusive) = remember(bucket, bucketSpan, lastBucketStart, rangeAnchor, customRange, today) {
+        customRange?.let { (a, b) -> minOf(a, b) to maxOf(a, b).plusDays(1) }
+            ?: run {
+                val start   = shiftBuckets(lastBucketStart, bucket, -(bucketSpan - 1))
+                val fullEnd = shiftBuckets(lastBucketStart, bucket, 1)
+                val end = when {
+                    rangeAnchor == RangeAnchor.MonthEnd -> fullEnd
+                    start.isAfter(today)               -> fullEnd            // fully-future window: nothing to clip
+                    else                               -> minOf(fullEnd, today.plusDays(1))
+                }
+                start to maxOf(end, start.plusDays(1))
+            }
     }
+    val rangeEnd = rangeEndExclusive.minusDays(1)
 
     val filteredRooms = remember(rooms, maxGuestsFilter, singleRoomFilter) {
         rooms
@@ -1616,6 +1672,50 @@ private fun StatisticsSection(
         acc.toList().sortedBy { it.first }.map { (n, revenue) -> s.statsMaxGuestsLabel(n) to revenue }
     }
 
+    val revenueByRoom = remember(active, filteredRooms, rangeStart, rangeEndExclusive, s) {
+        val nameById = filteredRooms.associate { it.id to "${s.roomAbbr} ${it.number}" }
+        val acc = mutableMapOf<Int, Double>()
+        active.forEach { res ->
+            if (res.roomId !in nameById) return@forEach
+            val (_, revenue) = overlapNightsAndRevenue(res, rangeStart, rangeEndExclusive)
+            if (revenue != 0.0) acc[res.roomId] = (acc[res.roomId] ?: 0.0) + revenue
+        }
+        filteredRooms.mapNotNull { room -> acc[room.id]?.let { (nameById[room.id] ?: room.number) to it } }
+            .sortedByDescending { it.second }
+    }
+
+    val roomFit = remember(active, filteredRooms, rangeStart, rangeEndExclusive, s) {
+        val capacityById = filteredRooms.associate { it.id to it.maxGuests }
+        class Agg {
+            var nights = 0L; var guestNights = 0.0; var revenue = 0.0
+            val revenueByParty = HashMap<Int, Double>()
+        }
+        val byRoom = mutableMapOf<Int, Agg>()
+        active.forEach { res ->
+            val cap = capacityById[res.roomId] ?: return@forEach
+            val (nights, revenue) = overlapNightsAndRevenue(res, rangeStart, rangeEndExclusive)
+            if (nights <= 0) return@forEach
+            val agg = byRoom.getOrPut(res.roomId) { Agg() }
+            agg.nights += nights
+            agg.guestNights += nights * res.adults
+            agg.revenue += revenue
+            val bucket = res.adults.roundToInt().coerceIn(1, cap)
+            agg.revenueByParty[bucket] = (agg.revenueByParty[bucket] ?: 0.0) + revenue
+        }
+        filteredRooms.mapNotNull { room ->
+            val agg = byRoom[room.id] ?: return@mapNotNull null
+            if (agg.nights <= 0L) return@mapNotNull null
+            RoomFit(
+                label      = "${s.roomAbbr} ${room.number}",
+                capacity   = room.maxGuests,
+                avgGuests  = agg.guestNights / agg.nights,
+                revenue    = agg.revenue,
+                roomNights = agg.nights,
+                revenueByPartySize = (1..room.maxGuests).associateWith { agg.revenueByParty[it] ?: 0.0 }
+            )
+        }.sortedByDescending { it.capacity - it.avgGuests }
+    }
+
     val revenueBySource = remember(active, rangeStart, rangeEndExclusive) {
         val acc = mutableMapOf<String, Double>()
         active.forEach { res ->
@@ -1671,7 +1771,7 @@ private fun StatisticsSection(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(s.statsTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
 
         HealthBanner(healthAlerts)
@@ -1691,7 +1791,13 @@ private fun StatisticsSection(
                     Box(
                         Modifier.clip(RoundedCornerShape(6.dp))
                             .background(if (sel) MaterialTheme.colorScheme.primary else Color.Transparent)
-                            .clickable { bucket = b }
+                            .clickable {
+                                // re-align the window to the new bucket, keeping the trailing day and span
+                                val refDay = rangeEndExclusive.minusDays(1)
+                                customRange = null
+                                bucket = b
+                                lastBucketStart = alignBucketStart(refDay, b)
+                            }
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1712,22 +1818,22 @@ private fun StatisticsSection(
         ) {
             Row(Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
                 listOf(1, 3, 6, 9, 12).forEach { n ->
+                    val sel = !isCustomRange && bucketSpan == n
                     Box(
                         Modifier.clip(RoundedCornerShape(6.dp))
+                            .background(if (sel) MaterialTheme.colorScheme.primary else Color.Transparent)
                             .clickable {
-                                val alignedEnd = alignBucketStart(today, bucket)
-                                rangeStart = when (bucket) {
-                                    StatBucket.Week    -> alignedEnd.minusWeeks((n - 1).toLong())
-                                    StatBucket.Month   -> alignedEnd.minusMonths((n - 1).toLong())
-                                    StatBucket.Quarter -> alignedEnd.minusMonths((n - 1).toLong() * 3)
-                                }
-                                rangeEnd = anchorEnd
+                                customRange = null
+                                bucketSpan = n
+                                lastBucketStart = alignBucketStart(today, bucket)
                             }
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(s.statsMonthsLabel(n), style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(s.statsSpanPresetLabel(n, bucket.abbr(s)), style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            color = if (sel) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -1751,7 +1857,13 @@ private fun StatisticsSection(
             OutlinedButton(
                 onClick        = { showRangePicker = true },
                 modifier       = Modifier.height(32.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp)
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                colors = if (isCustomRange)
+                    ButtonDefaults.outlinedButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor   = MaterialTheme.colorScheme.onPrimary
+                    )
+                else ButtonDefaults.outlinedButtonColors()
             ) {
                 Text(s.statsCustomRange, style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }
@@ -1759,10 +1871,10 @@ private fun StatisticsSection(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             IconButton(
                 onClick = {
-                    val len = rangeEndExclusive.toEpochDay() - rangeStart.toEpochDay()
-                    val newEnd = rangeStart.minusDays(1)
-                    rangeStart = rangeStart.minusDays(len)
-                    rangeEnd = newEnd
+                    customRange?.let { (a, b) ->
+                        val len = b.toEpochDay() - a.toEpochDay() + 1
+                        customRange = a.minusDays(len) to b.minusDays(len)
+                    } ?: run { lastBucketStart = shiftBuckets(lastBucketStart, bucket, -bucketSpan) }
                 },
                 modifier = Modifier.size(32.dp)
             ) {
@@ -1776,10 +1888,16 @@ private fun StatisticsSection(
             )
             IconButton(
                 onClick = {
-                    val len = rangeEndExclusive.toEpochDay() - rangeStart.toEpochDay()
-                    val newStart = rangeEndExclusive
-                    rangeEnd = rangeEndExclusive.plusDays(len - 1)
-                    rangeStart = newStart
+                    customRange?.let { (a, b) ->
+                        val len = b.toEpochDay() - a.toEpochDay() + 1
+                        customRange = a.plusDays(len) to b.plusDays(len)
+                    } ?: run {
+                        val next = shiftBuckets(lastBucketStart, bucket, bucketSpan)
+                        // soft guard rail: don't let the window run more than two years past the current bucket
+                        if (!next.isAfter(shiftBuckets(alignBucketStart(today, bucket), bucket, 24))) {
+                            lastBucketStart = next
+                        }
+                    }
                 },
                 modifier = Modifier.size(32.dp)
             ) {
@@ -1794,8 +1912,9 @@ private fun StatisticsSection(
                 endDate   = rangeEnd.toString(),
                 onDismiss = { showRangePicker = false },
                 onConfirm = { a, b ->
-                    rangeStart = LocalDate.parse(a)
-                    rangeEnd   = LocalDate.parse(b)
+                    val pa = LocalDate.parse(a)
+                    val pb = LocalDate.parse(b)
+                    customRange = minOf(pa, pb) to maxOf(pa, pb)
                     showRangePicker = false
                 }
             )
@@ -1916,6 +2035,23 @@ private fun StatisticsSection(
             Text(s.statsRevenueByCapacity, style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             BreakdownBars(revenueByCapacity) { "${"%.0f".format(it)} PLN" }
+            Spacer(Modifier.height(4.dp))
+        }
+
+        if (revenueByRoom.isNotEmpty()) {
+            Text(s.statsRevenueByRoom, style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            BreakdownBars(revenueByRoom) { "${"%.0f".format(it)} PLN" }
+            Spacer(Modifier.height(4.dp))
+        }
+
+        if (roomFit.isNotEmpty()) {
+            Text(s.statsRoomFitTitle, style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(s.statsRoomFitHint, style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
+            Spacer(Modifier.height(4.dp))
+            RoomFitList(roomFit)
             Spacer(Modifier.height(4.dp))
         }
 
@@ -2317,9 +2453,15 @@ private fun OccupancyCalendarHeatmap(daily: List<Pair<LocalDate, Double>>) {
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
             DayOfWeek.values().forEach { dow ->
-                Box(Modifier.height(cell).width(20.dp), contentAlignment = Alignment.CenterStart) {
-                    Text(dow.getDisplayName(TextStyle.NARROW, s.locale), style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Row height stays locked to the cell grid for alignment; the label is allowed
+                // to render at its natural height (unbounded) so ascenders/descenders and the
+                // "Ś" diacritic aren't sliced off by the 14dp row.
+                Box(Modifier.height(cell).width(26.dp), contentAlignment = Alignment.CenterStart) {
+                    Text(s.dowLabels.getOrElse(dow.ordinal) { "" },
+                        modifier = Modifier.wrapContentHeight(unbounded = true),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -2721,6 +2863,120 @@ private fun BreakdownBars(items: List<Pair<String, Double>>, valueLabel: (Double
     }
 }
 
+/** Money squeezed into a bar label: 340, 6.8k, 13k. */
+private fun compactPln(v: Double): String = when {
+    v >= 10_000 -> "${(v / 1000).roundToInt()}k"
+    v >= 1_000  -> "${"%.1f".format(v / 1000)}k"
+    else        -> v.roundToInt().toString()
+}
+
+/**
+ * One compact card per room: a tiny revenue-by-party-size bar chart, so a big room whose
+ * money mostly comes from small groups ([RoomFit.suggestDownsize]) stands out at a glance.
+ */
+@Composable
+private fun RoomFitList(items: List<RoomFit>) {
+    val s  = LocalStrings.current
+    val cs = MaterialTheme.colorScheme
+    val cardWidth = 132.dp
+    val gap = 8.dp
+    // Manual wrap instead of FlowRow — the surrounding stats column can hand down an
+    // unbounded width, which stops FlowRow wrapping and lets the row crop off-screen.
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cols = if (constraints.hasBoundedWidth)
+            ((maxWidth + gap) / (cardWidth + gap)).toInt().coerceAtLeast(1)
+        else 4
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            items.chunked(cols).forEach { rowItems ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    rowItems.forEach { fit -> RoomFitCard(fit, s, cs, Modifier.width(cardWidth)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoomFitCard(fit: RoomFit, s: AppStrings, cs: ColorScheme, modifier: Modifier = Modifier) {
+    val barMaxHeight = 30f
+    // Ordered 1..capacity (built with associateWith over an IntRange).
+    val buckets = fit.revenueByPartySize
+    val maxRev  = (buckets.values.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
+    val barColor = if (fit.suggestDownsize) cs.tertiary else cs.primary
+
+    Column(
+        modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(cs.surfaceVariant)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(fit.label, style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            "${"%.0f".format(fit.revenue)} PLN",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+            color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            s.statsRoomFitMean("%.1f".format(fit.avgGuests), fit.capacity),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+            color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
+
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            buckets.forEach { (party, rev) ->
+                val frac = (rev / maxRev).toFloat()
+                Column(
+                    Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Text(
+                        if (rev > 0.0) compactPln(rev) else "",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                    Box(
+                        Modifier.fillMaxWidth().height(barMaxHeight.dp),
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .height((barMaxHeight * frac).dp.coerceAtLeast(if (rev > 0.0) 2.dp else 0.dp))
+                                .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
+                                .background(if (rev > 0.0) barColor else cs.outline.copy(alpha = 0.12f))
+                        )
+                    }
+                    val highlight = fit.suggestDownsize && party == fit.suggestedCapacity
+                    Text(
+                        party.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        fontWeight = if (highlight) FontWeight.Bold else FontWeight.Normal,
+                        color = if (highlight) cs.tertiary else cs.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        if (fit.suggestDownsize) {
+            Text(
+                "→ ${s.statsRoomFitSuggestion(fit.suggestedCapacity)}",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                fontWeight = FontWeight.Medium,
+                color = cs.tertiary,
+                maxLines = 2
+            )
+        }
+    }
+}
+
 @Composable
 private fun WeekdayBreakdownBars(stats: List<WeekdayStat>) {
     val s = LocalStrings.current
@@ -2741,8 +2997,8 @@ private fun WeekdayBreakdownBars(stats: List<WeekdayStat>) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(Modifier.widthIn(min = 40.dp)) {
-                    Text(st.dow.getDisplayName(TextStyle.SHORT, s.locale), style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1)
+                    Text(s.dowLabels.getOrElse(st.dow.ordinal) { "" },
+                        style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                 }
                 Box(
                     Modifier.weight(1f).height(8.dp)
@@ -2780,7 +3036,7 @@ private fun ChannelPayoutTable(summaries: List<PayoutMonthSummary>) {
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(s.statsPayoutMonth, style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1.2f))
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1.7f), maxLines = 1)
             Text(s.statsPayoutBooked, style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
             Text(s.statsPayoutReceived, style = MaterialTheme.typography.labelSmall,
@@ -2793,8 +3049,9 @@ private fun ChannelPayoutTable(summaries: List<PayoutMonthSummary>) {
         HorizontalDivider()
         summaries.forEach { sm ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${sm.month.month.getDisplayName(TextStyle.SHORT, s.locale)} ${sm.month.year}",
-                    style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1.2f))
+                Text(s.monthYearLabel(sm.month.monthValue, sm.month.year),
+                    style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1.7f),
+                    maxLines = 1)
                 Text("${"%.0f".format(sm.booked)} ${sm.currency}", style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.weight(1f), textAlign = TextAlign.End)
                 Text(sm.received?.let { "${"%.0f".format(it)} ${sm.currency}" } ?: "—",

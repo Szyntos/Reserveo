@@ -51,6 +51,8 @@ fun LoginScreen(
     var loggingIn    by remember { mutableStateOf(false) }
     var error        by remember { mutableStateOf<String?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+    // Auto-shown once per app launch when a newer release exists; "Later" hides it for the session.
+    var updateAlertDismissed by remember { mutableStateOf(false) }
 
     val s  = LocalStrings.current
     val cs = MaterialTheme.colorScheme
@@ -84,6 +86,56 @@ fun LoginScreen(
                 loggingIn = false
             }
         }
+    }
+
+    if (updateInfo != null && !updateAlertDismissed) {
+        AlertDialog(
+            onDismissRequest = { updateAlertDismissed = true },
+            title = { Text(s.updateAlertTitle, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        s.settingsUpdateAvailable(updateInfo.latestVersionName),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (appVersionName != null) {
+                        Text(
+                            "${s.settingsVersion}: $appVersionName",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                    if (updateInfo.releaseNotes.isNotBlank()) {
+                        Text(
+                            updateInfo.releaseNotes,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                    if (updateDownloadProgress != null) {
+                        LinearProgressIndicator(
+                            progress = { updateDownloadProgress },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = onDownloadAndInstallUpdate,
+                    enabled = updateDownloadProgress == null
+                ) {
+                    Text(if (updateManualOnly) s.settingsViewRelease else s.settingsDownloadAndInstall)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { updateAlertDismissed = true }) { Text(s.updateAlertLater) }
+            }
+        )
     }
 
     if (showSettings) {

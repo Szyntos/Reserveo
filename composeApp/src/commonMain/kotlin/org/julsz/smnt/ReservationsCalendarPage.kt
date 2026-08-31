@@ -147,6 +147,8 @@ fun ReservationsCalendarPage(
     var priceRules   by remember { mutableStateOf<List<PriceRuleDto>>(emptyList()) }
     var roomBlocks   by remember { mutableStateOf<List<RoomBlockDto>>(emptyList()) }
     var holidays     by remember { mutableStateOf<List<HolidayDto>>(emptyList()) }
+    var channelPayouts   by remember { mutableStateOf<List<ChannelPayoutDto>>(emptyList()) }
+    var payoutOverrides  by remember { mutableStateOf(PayoutOverrides.EMPTY) }
     var loading      by remember { mutableStateOf(true) }
     val s        = LocalStrings.current
     val snackbar = LocalSnackbar.current
@@ -181,6 +183,15 @@ fun ReservationsCalendarPage(
             priceRules   = client.get("$BASE_URL/api/hotels/${hotel.hotelId}/price-rules").body()
             roomBlocks   = client.get("$BASE_URL/api/room-blocks?hotelId=${hotel.hotelId}").body()
             holidays     = client.get("$BASE_URL/api/holidays?hotelId=${hotel.hotelId}").body()
+
+            // For the payment dot: a channel reservation counts as paid once its monthly
+            // payout is recorded. Best-effort — a failure here just leaves the dots as-is.
+            try {
+                channelPayouts  = client.get("$BASE_URL/api/channel-payouts?hotelId=${hotel.hotelId}").body()
+                payoutOverrides = PayoutOverrides.from(
+                    client.get("$BASE_URL/api/channel-payout-overrides?hotelId=${hotel.hotelId}").body()
+                )
+            } catch (_: Exception) {}
 
             val cutoff = LocalDate.now().minusDays(noShowAfterDays.toLong())
             val autoNoShow = reservations.filter { r ->
@@ -238,6 +249,10 @@ fun ReservationsCalendarPage(
     // Compact (landscape phone) mode only has room for the timeline's own corner controls —
     // the month calendar view has no such slot, so force Timeline while compact.
     LaunchedEffect(compact) { if (compact) currentView = ResView.Timeline }
+
+    val settledChannelResIds = remember(reservations, channelPayouts, payoutOverrides) {
+        settledChannelReservationIds(reservations, channelPayouts, payoutOverrides)
+    }
 
     Column(Modifier.fillMaxSize()) {
         // ── Header ────────────────────────────────────────────────────────────
@@ -410,6 +425,7 @@ fun ReservationsCalendarPage(
                                 month        = m,
                                 reservations = visibleReservations,
                                 holidays     = holidays,
+                                settledChannelResIds = settledChannelResIds,
                                 onResClick   = { optionRes = it }
                             )
                             if (m < 12) HorizontalDivider(Modifier.padding(vertical = 16.dp))
@@ -427,6 +443,7 @@ fun ReservationsCalendarPage(
                     reservations     = reservations,
                     blocks           = roomBlocks,
                     holidays         = holidays,
+                    settledChannelResIds = settledChannelResIds,
                     year             = displayYear,
                     month            = displayMonth,
                     scale            = timelineScale,
@@ -805,6 +822,7 @@ private fun ResMonthCalendar(
     month: Int,
     reservations: List<ReservationDto>,
     holidays: List<HolidayDto> = emptyList(),
+    settledChannelResIds: Set<Int> = emptySet(),
     onResClick: (ReservationDto) -> Unit
 ) {
     val s = LocalStrings.current
@@ -826,7 +844,7 @@ private fun ResMonthCalendar(
         Spacer(Modifier.height(2.dp))
 
         weeks.forEach { week ->
-            ResWeekRow(week, reservations, holidays, onResClick)
+            ResWeekRow(week, reservations, holidays, settledChannelResIds, onResClick)
         }
     }
 }
@@ -838,6 +856,7 @@ private fun ResWeekRow(
     week: List<RCalDay>,
     reservations: List<ReservationDto>,
     holidays: List<HolidayDto> = emptyList(),
+    settledChannelResIds: Set<Int> = emptySet(),
     onResClick: (ReservationDto) -> Unit
 ) {
     val weekStart = week.first().date
@@ -929,7 +948,7 @@ private fun ResWeekRow(
                 append("${s.roomAbbr} ${res.roomNumber} · ${res.guestName}")
                 if (noteHead != null) append(" · $noteHead")
             }
-            val dotColor = paymentDotColor(res.totalAmount, res.paidAmount)
+            val dotColor = paymentDotColor(res.totalAmount, res.paidAmount, res.id in settledChannelResIds)
             val showDpBadge = dpPending(res) && clampFrom == from
 
             Box(
@@ -1080,7 +1099,14 @@ private fun dpPending(res: ReservationDto): Boolean {
     return res.paidAmount < required
 }
 
-private fun paymentDotColor(totalAmount: Double?, paidAmount: Double): Color? = when {
+private fun paymentDotColor(
+    totalAmount: Double?,
+    paidAmount: Double,
+    channelSettled: Boolean = false
+): Color? = when {
+    // A channel reservation whose monthly payout has landed is paid in full, even though
+    // no guest-side payment is recorded against it.
+    channelSettled                          -> Color(0xFF4CAF50)
     totalAmount == null || totalAmount <= 0 -> null
     paidAmount >= totalAmount               -> Color(0xFF4CAF50)
     paidAmount > 0                          -> Color(0xFFFFC107)
@@ -1206,18 +1232,29 @@ private fun ReservationDetailDialog(
                 }
                 res.totalAmount?.let { total ->
                     SummaryRow(s.totalLabel, "${"%.2f".format(total)} PLN")
-                    SummaryRow(s.paidLabel,  "${"%.2f".format(res.paidAmount)} PLN")
-                    val remaining = total - res.paidAmount
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(s.remainingLabel, style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(72.dp))
+                    if (PayoutAttribution.isChannelReservation(res)) {
+                        // The guest settled with Booking, not the desk — a guest-side
+                        // "remaining" balance here is meaningless. The real status is the
+                        // monthly payout, shown in its own section below.
                         Text(
-                            "${"%.2f".format(remaining)} PLN",
+                            s.channelPaidToBooking,
                             style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (remaining <= 0) Color(0xFF4CAF50) else Color(0xFFF44336)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    } else {
+                        SummaryRow(s.paidLabel,  "${"%.2f".format(res.paidAmount)} PLN")
+                        val remaining = total - res.paidAmount
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(s.remainingLabel, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.width(72.dp))
+                            Text(
+                                "${"%.2f".format(remaining)} PLN",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (remaining <= 0) Color(0xFF4CAF50) else Color(0xFFF44336)
+                            )
+                        }
                     }
                 }
 
@@ -1252,11 +1289,7 @@ private fun ReservationDetailDialog(
                         val payout = channelPayouts.firstOrNull {
                             it.year == payoutMonth.year && it.month == payoutMonth.monthValue
                         }
-                        val monthLabel = remember(payoutMonth, s.locale) {
-                            java.time.Month.of(payoutMonth.monthValue)
-                                .getDisplayName(java.time.format.TextStyle.FULL, s.locale)
-                                .replaceFirstChar { it.uppercase(s.locale) } + " ${payoutMonth.year}"
-                        }
+                        val monthLabel = s.monthYearLabel(payoutMonth.monthValue, payoutMonth.year)
                         HorizontalDivider(Modifier.padding(vertical = 2.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
@@ -2949,6 +2982,7 @@ private fun ReservationsTimelineView(
     reservations: List<ReservationDto>,
     blocks: List<RoomBlockDto>,
     holidays: List<HolidayDto> = emptyList(),
+    settledChannelResIds: Set<Int> = emptySet(),
     year: Int,
     month: Int,
     scale: TimelineScale,
@@ -3991,7 +4025,7 @@ private fun ReservationsTimelineView(
                                     val bandH      = BAND_H
                                     val bTop       = (LANE_H - bandH) / 2
                                     val (bg, fg)   = STATUS_PALETTE[res.status] ?: (Color(0xFFE0E0E0) to Color(0xFF424242))
-                                    val dotColorC  = paymentDotColor(res.totalAmount, res.paidAmount)
+                                    val dotColorC  = paymentDotColor(res.totalAmount, res.paidAmount, res.id in settledChannelResIds)
                                     val showDpC    = dpPending(res) && leftRound
                                     val hasNoteC   = res.description?.isNotBlank() == true
                                     val noteLabelC = res.description?.takeIf { it.isNotBlank() }?.replace("\n", "; ")
@@ -4059,7 +4093,7 @@ private fun ReservationsTimelineView(
                                         else                         -> (rowH - bandH) / 2
                                     }
                                     val (bg, fg) = STATUS_PALETTE[res.status] ?: (Color(0xFFE0E0E0) to Color(0xFF424242))
-                                    val dotColorA   = paymentDotColor(res.totalAmount, res.paidAmount)
+                                    val dotColorA   = paymentDotColor(res.totalAmount, res.paidAmount, res.id in settledChannelResIds)
                                     val showDpA     = dpPending(res) && leftRound
                                     val hasNoteA    = res.description?.isNotBlank() == true
                                     val noteLabelA  = res.description?.takeIf { it.isNotBlank() }?.replace("\n", "; ")

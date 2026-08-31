@@ -87,6 +87,8 @@ interface AppStrings {
     val settingsViewRelease: String
     val settingsUpdateCheckFailed: String
     val settingsUpToDate: String
+    val updateAlertTitle: String
+    val updateAlertLater: String
 
     // Config hub
     val configTitle: String
@@ -343,7 +345,7 @@ interface AppStrings {
     val statsTimeSpan: String
     val statsNoData: String
     val statsNightsAxisLabel: String
-    fun statsMonthsLabel(n: Int): String
+    fun statsSpanPresetLabel(n: Int, bucketAbbr: String): String
     val statsKpiOccupancy: String
     val statsKpiRevenue: String
     val statsKpiAdr: String
@@ -361,6 +363,9 @@ interface AppStrings {
     val statsBucketWeek: String
     val statsBucketMonth: String
     val statsBucketQuarter: String
+    val statsBucketWeekAbbr: String
+    val statsBucketMonthAbbr: String
+    val statsBucketQuarterAbbr: String
     val statsCustomRange: String
     val statsQuantizeToToday: String
     val statsQuantizeToMonthEnd: String
@@ -377,6 +382,12 @@ interface AppStrings {
     val statsComparePrevious: String
     val statsCompareLastYear: String
     val statsRevenueByCapacity: String
+    val statsRevenueByRoom: String
+    val statsRoomFitTitle: String
+    val statsRoomFitHint: String
+    /** Mean actual party size against the room's capacity, e.g. "avg 2.1 of 3". */
+    fun statsRoomFitMean(avgGuests: String, capacity: Int): String
+    fun statsRoomFitSuggestion(target: Int): String
     val statsRevenueBySource: String
     val statsChannelPayouts: String
     val statsPayoutMonth: String
@@ -448,12 +459,21 @@ interface AppStrings {
     val payoutEstimateDisclaimer: String
     val payoutAnomalyWarning: String
     val payoutAttributionNote: String
+    val payoutHeaderExpand: String
+    val payoutHeaderCollapse: String
     val payoutSettledByMonth: String
     val payoutDeleteConfirm: String
+    /** Shown instead of a paid/remaining balance for channel reservations. */
+    val channelPaidToBooking: String
     val payoutOverallRate: String
     fun payoutReservationCount(n: Int): String
     fun payoutPaidOn(date: String): String
     fun payoutSettledIn(month: String): String
+    /** Localized full month name (1 = January). Does not rely on java.time locale data,
+     *  which is unreliable under Android core-library desugaring. */
+    fun monthName(monthValue: Int): String
+    /** e.g. "August 2026" / "Sierpnia 2026". */
+    fun monthYearLabel(monthValue: Int, year: Int): String
 
     // Attribution overrides
     val payoutMoveTo: String
@@ -583,6 +603,8 @@ object EnglishStrings : AppStrings {
     override val settingsViewRelease = "View release"
     override val settingsUpdateCheckFailed = "Update check failed"
     override val settingsUpToDate = "Up to date"
+    override val updateAlertTitle = "New version available"
+    override val updateAlertLater = "Later"
     override val configTitle = "Config"
     override val configRoomsTitle = "Rooms"
     override val configRoomsDesc = "Manage rooms, statuses and availability"
@@ -809,7 +831,7 @@ object EnglishStrings : AppStrings {
     override val statsTimeSpan          = "Period:"
     override val statsNoData            = "No data"
     override val statsNightsAxisLabel   = "nights"
-    override fun statsMonthsLabel(n: Int) = "${n}M"
+    override fun statsSpanPresetLabel(n: Int, bucketAbbr: String) = "$n$bucketAbbr"
     override val statsKpiOccupancy      = "Occupancy"
     override val statsKpiRevenue        = "Revenue"
     override val statsKpiAdr            = "ADR"
@@ -827,9 +849,12 @@ object EnglishStrings : AppStrings {
     override val statsBucketWeek        = "Week"
     override val statsBucketMonth       = "Month"
     override val statsBucketQuarter     = "Quarter"
+    override val statsBucketWeekAbbr    = "W"
+    override val statsBucketMonthAbbr   = "M"
+    override val statsBucketQuarterAbbr = "Q"
     override val statsCustomRange       = "Custom range…"
     override val statsQuantizeToToday      = "To today"
-    override val statsQuantizeToMonthEnd   = "To end of month"
+    override val statsQuantizeToMonthEnd   = "Full periods"
     override val statsFilterMaxGuests   = "Max guests"
     override val statsFilterSource      = "Source"
     override val statsFilterRoom        = "Room"
@@ -843,6 +868,12 @@ object EnglishStrings : AppStrings {
     override val statsComparePrevious   = "Previous period"
     override val statsCompareLastYear   = "Same period last year"
     override val statsRevenueByCapacity = "Revenue by room size"
+    override val statsRevenueByRoom     = "Revenue by room"
+    override val statsRoomFitTitle      = "Room size vs. actual guests"
+    override val statsRoomFitHint       =
+        "Bookings by actual party size for each room. A big room that mostly goes out to smaller groups may earn more re-listed smaller."
+    override fun statsRoomFitMean(avgGuests: String, capacity: Int) = "avg $avgGuests of $capacity"
+    override fun statsRoomFitSuggestion(target: Int) = "better as a $target-person room"
     override val statsRevenueBySource   = "Revenue by source"
     override val statsChannelPayouts    = "Channel payouts"
     override val statsPayoutMonth       = "Month"
@@ -908,12 +939,20 @@ object EnglishStrings : AppStrings {
         "This rate is outside the usual range — check the amount, or whether a reservation total is missing."
     override val payoutAttributionNote    =
         "Booking pays every Thursday, so a stay is settled by the first Thursday after check-out. A stay ending 28.06 is paid on 02.07 and counts toward July."
+    override val payoutHeaderExpand       = "Show info"
+    override val payoutHeaderCollapse     = "Hide info"
     override val payoutSettledByMonth     = "Settled by"
     override val payoutDeleteConfirm      = "Delete this payout?"
+    override val channelPaidToBooking     = "Guest paid Booking.com directly"
     override val payoutOverallRate        = "Overall commission"
     override fun payoutReservationCount(n: Int) = if (n == 1) "1 reservation" else "$n reservations"
     override fun payoutPaidOn(date: String) = "Paid out $date"
     override fun payoutSettledIn(month: String) = "Settled in $month"
+    override fun monthName(monthValue: Int) = listOf(
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    )[monthValue - 1]
+    override fun monthYearLabel(monthValue: Int, year: Int) = "${monthName(monthValue)} $year"
 
     override val payoutMoveTo              = "Move to"
     override val payoutOverridden          = "Manually assigned"
@@ -1053,6 +1092,8 @@ object PolishStrings : AppStrings {
     override val settingsViewRelease = "Zobacz wydanie"
     override val settingsUpdateCheckFailed = "Sprawdzanie aktualizacji nie powiodło się"
     override val settingsUpToDate = "Aktualna wersja"
+    override val updateAlertTitle = "Dostępna nowa wersja"
+    override val updateAlertLater = "Później"
     override val configTitle = "Konfiguracja"
     override val configRoomsTitle = "Pokoje"
     override val configRoomsDesc = "Zarządzaj pokojami, statusami i dostępnością"
@@ -1298,7 +1339,7 @@ object PolishStrings : AppStrings {
     override val statsTimeSpan          = "Okres:"
     override val statsNoData            = "Brak danych"
     override val statsNightsAxisLabel   = "nocy"
-    override fun statsMonthsLabel(n: Int) = "${n}M"
+    override fun statsSpanPresetLabel(n: Int, bucketAbbr: String) = "$n$bucketAbbr"
     override val statsKpiOccupancy      = "Obłożenie"
     override val statsKpiRevenue        = "Przychód"
     override val statsKpiAdr            = "ADR"
@@ -1316,9 +1357,12 @@ object PolishStrings : AppStrings {
     override val statsBucketWeek        = "Tydzień"
     override val statsBucketMonth       = "Miesiąc"
     override val statsBucketQuarter     = "Kwartał"
+    override val statsBucketWeekAbbr    = "T"
+    override val statsBucketMonthAbbr   = "M"
+    override val statsBucketQuarterAbbr = "K"
     override val statsCustomRange       = "Własny zakres…"
     override val statsQuantizeToToday      = "Do dziś"
-    override val statsQuantizeToMonthEnd   = "Do końca miesiąca"
+    override val statsQuantizeToMonthEnd   = "Pełne okresy"
     override val statsFilterMaxGuests   = "Maks. gości"
     override val statsFilterSource      = "Źródło"
     override val statsFilterRoom        = "Pokój"
@@ -1332,6 +1376,12 @@ object PolishStrings : AppStrings {
     override val statsComparePrevious   = "Poprzedni okres"
     override val statsCompareLastYear   = "Ten sam okres rok temu"
     override val statsRevenueByCapacity = "Przychód wg wielkości pokoju"
+    override val statsRevenueByRoom     = "Przychód wg pokoju"
+    override val statsRoomFitTitle      = "Wielkość pokoju a liczba gości"
+    override val statsRoomFitHint       =
+        "Rezerwacje wg rzeczywistej liczby gości dla każdego pokoju. Duży pokój wynajmowany głównie mniejszym grupom może zarobić więcej w mniejszej kategorii."
+    override fun statsRoomFitMean(avgGuests: String, capacity: Int) = "śr. $avgGuests z $capacity"
+    override fun statsRoomFitSuggestion(target: Int) = "lepiej jako pokój $target-os."
     override val statsRevenueBySource   = "Przychód wg źródła"
     override val statsChannelPayouts    = "Wypłaty z kanałów"
     override val statsPayoutMonth       = "Miesiąc"
@@ -1397,8 +1447,11 @@ object PolishStrings : AppStrings {
         "Ta stawka odbiega od normy — sprawdź kwotę albo czy w którejś rezerwacji nie brakuje ceny."
     override val payoutAttributionNote    =
         "Booking wypłaca w każdy czwartek, więc pobyt rozlicza pierwszy czwartek po wymeldowaniu. Pobyt kończący się 28.06 jest wypłacany 02.07 i liczy się do lipca."
+    override val payoutHeaderExpand       = "Pokaż opis"
+    override val payoutHeaderCollapse     = "Ukryj opis"
     override val payoutSettledByMonth     = "Rozliczane przez"
     override val payoutDeleteConfirm      = "Usunąć tę wypłatę?"
+    override val channelPaidToBooking     = "Gość zapłacił bezpośrednio Booking.com"
     override val payoutOverallRate        = "Prowizja łącznie"
     override fun payoutReservationCount(n: Int) = when {
         n == 1 -> "1 rezerwacja"
@@ -1407,6 +1460,12 @@ object PolishStrings : AppStrings {
     }
     override fun payoutPaidOn(date: String) = "Wypłacono $date"
     override fun payoutSettledIn(month: String) = "Rozliczane w: $month"
+    // Dopełniacz (genitive) — czyta się naturalnie z rokiem, np. "Sierpnia 2026".
+    override fun monthName(monthValue: Int) = listOf(
+        "Stycznia", "Lutego", "Marca", "Kwietnia", "Maja", "Czerwca",
+        "Lipca", "Sierpnia", "Września", "Października", "Listopada", "Grudnia"
+    )[monthValue - 1]
+    override fun monthYearLabel(monthValue: Int, year: Int) = "${monthName(monthValue)} $year"
 
     override val payoutMoveTo              = "Przenieś do"
     override val payoutOverridden          = "Przypisane ręcznie"

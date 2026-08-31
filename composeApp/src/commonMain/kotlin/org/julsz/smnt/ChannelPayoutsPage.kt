@@ -3,10 +3,12 @@ package org.julsz.smnt
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,6 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -25,9 +29,7 @@ import io.ktor.client.request.*
 import io.ktor.http.*
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.Month
 import java.time.YearMonth
-import java.time.format.TextStyle
 
 /**
  * Reconciles what Booking said guests would pay against what Booking actually transferred.
@@ -109,24 +111,72 @@ fun ChannelPayoutsPage(
         return
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(s.payoutsTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text(
-            s.payoutsSubtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            s.payoutAttributionNote,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-        )
+    // The intro block (title + prose + rate card + integrity line) is worth keeping on a roomy
+    // screen, but on a short one it can eat most of the viewport and bury the month list. Measure
+    // it once; if it would take more than half the available height, collapse it to a title bar
+    // the user can expand on demand.
+    var headerFullPx  by remember { mutableStateOf(0) }
+    var userShowHeader by remember { mutableStateOf(false) }
 
-        if (overallRate != null) {
-            OverallRateCard(rate = overallRate, booked = totalBooked, received = totalReceived)
-        }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val availablePx = with(LocalDensity.current) { maxHeight.toPx() }
+        val autoHide    = headerFullPx > 0 && headerFullPx > availablePx * 0.5f
+        val headerShown = !autoHide || userShowHeader
 
-        IntegrityLine(integrity)
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (headerShown) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        // only trust the measurement while the full block is laid out on its own terms
+                        .onGloballyPositioned { if (!autoHide) headerFullPx = it.size.height },
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            s.payoutsTitle,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (autoHide) {
+                            TextButton(onClick = { userShowHeader = false }) {
+                                Text(s.payoutHeaderCollapse, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    Text(
+                        s.payoutsSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        s.payoutAttributionNote,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                    )
+
+                    if (overallRate != null) {
+                        OverallRateCard(rate = overallRate, booked = totalBooked, received = totalReceived)
+                    }
+
+                    IntegrityLine(integrity)
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        s.payoutsTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { userShowHeader = true }) {
+                        Text(s.payoutHeaderExpand, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
 
         if (summaries.isEmpty() && excluded.isEmpty()) {
             Text(s.payoutsEmpty, style = MaterialTheme.typography.bodyMedium,
@@ -182,6 +232,7 @@ fun ChannelPayoutsPage(
                 modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
             )
             }
+        }
         }
     }
 
@@ -245,12 +296,15 @@ private fun OverallRateCard(rate: Double, booked: Double, received: Double) {
         shape     = RoundedCornerShape(12.dp)
     ) {
         Row(
-            Modifier.padding(horizontal = 20.dp, vertical = 14.dp).fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(28.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text(s.payoutOverallRate, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                Text(s.payoutOverallRate, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1)
                 Text(
                     "${"%.1f".format(rate * 100)}%",
                     style = MaterialTheme.typography.headlineMedium,
@@ -259,12 +313,12 @@ private fun OverallRateCard(rate: Double, booked: Double, received: Double) {
                 )
             }
             Column {
-                Text(s.payoutBooked, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                Text("${"%.2f".format(booked)} PLN", style = MaterialTheme.typography.bodyMedium)
+                Text(s.payoutBooked, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1)
+                Text("${"%.2f".format(booked)} PLN", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             }
             Column {
-                Text(s.payoutReceived, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                Text("${"%.2f".format(received)} PLN", style = MaterialTheme.typography.bodyMedium)
+                Text(s.payoutReceived, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1)
+                Text("${"%.2f".format(received)} PLN", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             }
         }
     }
@@ -273,10 +327,7 @@ private fun OverallRateCard(rate: Double, booked: Double, received: Double) {
 @Composable
 private fun monthLabel(month: YearMonth): String {
     val s = LocalStrings.current
-    return remember(month, s.locale) {
-        Month.of(month.monthValue).getDisplayName(TextStyle.FULL, s.locale)
-            .replaceFirstChar { it.uppercase(s.locale) } + " ${month.year}"
-    }
+    return s.monthYearLabel(month.monthValue, month.year)
 }
 
 @Composable
@@ -332,7 +383,10 @@ private fun PayoutMonthCard(
                 )
             }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(24.dp)
+            ) {
                 Figure(s.payoutBooked, "${"%.2f".format(summary.booked)} PLN")
                 Figure(
                     s.payoutReceived,
@@ -450,10 +504,7 @@ private fun ReservationLine(
                 )
                 if (overridden && derived != null && derived != summary.month) {
                     Text(
-                        s.payoutMovedFrom(
-                            Month.of(derived.monthValue).getDisplayName(TextStyle.FULL, s.locale) +
-                                " ${derived.year}"
-                        ),
+                        s.payoutMovedFrom(s.monthYearLabel(derived.monthValue, derived.year)),
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.tertiary
                     )
@@ -487,12 +538,7 @@ private fun ReservationLine(
                         )
                         choices.filter { it != summary.month }.forEach { target ->
                             DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        Month.of(target.monthValue)
-                                            .getDisplayName(TextStyle.FULL, s.locale) + " ${target.year}"
-                                    )
-                                },
+                                text = { Text(s.monthYearLabel(target.monthValue, target.year)) },
                                 onClick = { menuOpen = false; onMoveTo(res, target) }
                             )
                         }
@@ -577,8 +623,9 @@ private fun ExcludedCard(
 private fun Figure(label: String, value: String, color: Color = Color.Unspecified) {
     Column {
         Text(label, style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = color)
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+            color = color, maxLines = 1)
     }
 }
 

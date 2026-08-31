@@ -131,6 +131,23 @@ fun computePayoutIntegrity(
     )
 }
 
+/**
+ * IDs of channel reservations whose settling month already has a recorded payout — i.e. the
+ * money for them has actually landed. Used to colour their payment dot green even though no
+ * guest-side payment is recorded against the reservation itself.
+ */
+fun settledChannelReservationIds(
+    reservations: List<ReservationDto>,
+    payouts: List<ChannelPayoutDto>,
+    overrides: PayoutOverrides = PayoutOverrides.EMPTY
+): Set<Int> {
+    if (payouts.isEmpty()) return emptySet()
+    val settledMonths: Set<YearMonth> = payouts.mapTo(HashSet()) { YearMonth.of(it.year, it.month) }
+    return PayoutAttribution.attributable(reservations)
+        .filter { res -> overrides.effectiveMonth(res)?.let { it in settledMonths } == true }
+        .mapTo(HashSet()) { it.id }
+}
+
 /** Channel reservations deliberately excluded from every payout month. */
 fun excludedReservations(
     reservations: List<ReservationDto>,
