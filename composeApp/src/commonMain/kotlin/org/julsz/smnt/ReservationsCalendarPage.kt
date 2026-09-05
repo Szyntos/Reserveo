@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.request.*
+import io.ktor.client.statement.*
 import io.ktor.http.*
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -537,8 +538,10 @@ fun ReservationsCalendarPage(
                         }
                         if (!response.status.isSuccess()) {
                             snackbar.showSnackbar(
-                                if (response.status == HttpStatusCode.Conflict) s.conflictError
-                                else s.serverError(response.status)
+                                if (response.status == HttpStatusCode.Conflict) {
+                                    val detail = runCatching { response.bodyAsText() }.getOrNull()
+                                    if (detail.isNullOrBlank()) s.conflictError else detail
+                                } else s.serverError(response.status)
                             )
                             return@launch
                         }
@@ -599,8 +602,10 @@ fun ReservationsCalendarPage(
                         }
                         if (!response.status.isSuccess()) {
                             snackbar.showSnackbar(
-                                if (response.status == HttpStatusCode.Conflict) s.conflictError
-                                else s.serverError(response.status)
+                                if (response.status == HttpStatusCode.Conflict) {
+                                    val detail = runCatching { response.bodyAsText() }.getOrNull()
+                                    if (detail.isNullOrBlank()) s.conflictError else detail
+                                } else s.serverError(response.status)
                             )
                             return@launch
                         }
@@ -646,8 +651,10 @@ fun ReservationsCalendarPage(
                         }
                         if (!response.status.isSuccess()) {
                             snackbar.showSnackbar(
-                                if (response.status == HttpStatusCode.Conflict) s.conflictError
-                                else s.serverError(response.status)
+                                if (response.status == HttpStatusCode.Conflict) {
+                                    val detail = runCatching { response.bodyAsText() }.getOrNull()
+                                    if (detail.isNullOrBlank()) s.conflictError else detail
+                                } else s.serverError(response.status)
                             )
                             return@launch
                         }
@@ -1055,17 +1062,17 @@ private fun buildPriceSegments(
 
 // ─── Booking conflict helper ─────────────────────────────────────────────────
 
-private fun hasReservationConflict(
+private fun conflictingReservations(
     reservations: List<ReservationDto>,
     roomId: Int,
     checkIn: String,
     checkOut: String,
     excludeId: Int? = null
-): Boolean {
-    val cin  = runCatching { LocalDate.parse(checkIn.trim())  }.getOrNull() ?: return false
-    val cout = runCatching { LocalDate.parse(checkOut.trim()) }.getOrNull() ?: return false
-    if (!cout.isAfter(cin)) return false
-    return reservations.any { r ->
+): List<ReservationDto> {
+    val cin  = runCatching { LocalDate.parse(checkIn.trim())  }.getOrNull() ?: return emptyList()
+    val cout = runCatching { LocalDate.parse(checkOut.trim()) }.getOrNull() ?: return emptyList()
+    if (!cout.isAfter(cin)) return emptyList()
+    return reservations.filter { r ->
         r.roomId == roomId &&
         r.id != excludeId &&
         r.status !in listOf("cancelled", "no_show") &&
@@ -1074,19 +1081,87 @@ private fun hasReservationConflict(
     }
 }
 
+private fun hasReservationConflict(
+    reservations: List<ReservationDto>,
+    roomId: Int,
+    checkIn: String,
+    checkOut: String,
+    excludeId: Int? = null
+): Boolean = conflictingReservations(reservations, roomId, checkIn, checkOut, excludeId).isNotEmpty()
+
+private fun conflictingBlocks(
+    blocks: List<RoomBlockDto>,
+    roomId: Int,
+    checkIn: String,
+    checkOut: String
+): List<RoomBlockDto> {
+    val cin  = runCatching { LocalDate.parse(checkIn.trim())  }.getOrNull() ?: return emptyList()
+    val cout = runCatching { LocalDate.parse(checkOut.trim()) }.getOrNull() ?: return emptyList()
+    if (!cout.isAfter(cin)) return emptyList()
+    return blocks.filter { b ->
+        b.roomId == roomId &&
+        LocalDate.parse(b.fromDate).isBefore(cout) &&
+        LocalDate.parse(b.toDate).isAfter(cin)
+    }
+}
+
 private fun hasBlockConflict(
     blocks: List<RoomBlockDto>,
     roomId: Int,
     checkIn: String,
     checkOut: String
-): Boolean {
-    val cin  = runCatching { LocalDate.parse(checkIn.trim())  }.getOrNull() ?: return false
-    val cout = runCatching { LocalDate.parse(checkOut.trim()) }.getOrNull() ?: return false
-    if (!cout.isAfter(cin)) return false
-    return blocks.any { b ->
-        b.roomId == roomId &&
-        LocalDate.parse(b.fromDate).isBefore(cout) &&
-        LocalDate.parse(b.toDate).isAfter(cin)
+): Boolean = conflictingBlocks(blocks, roomId, checkIn, checkOut).isNotEmpty()
+
+private fun formatReservationConflictDetails(items: List<ReservationDto>, locale: java.util.Locale): String {
+    val fmt = java.time.format.DateTimeFormatter.ofPattern("d MMM", locale)
+    return items.joinToString(", ") { r ->
+        "${r.guestName} (${LocalDate.parse(r.checkInDate).format(fmt)} → ${LocalDate.parse(r.checkOutDate).format(fmt)})"
+    }
+}
+
+private fun formatBlockConflictDetails(items: List<RoomBlockDto>, locale: java.util.Locale): String {
+    val fmt = java.time.format.DateTimeFormatter.ofPattern("d MMM", locale)
+    return items.joinToString(", ") { b ->
+        val range = "${LocalDate.parse(b.fromDate).format(fmt)} → ${LocalDate.parse(b.toDate).format(fmt)}"
+        if (b.reason.isNullOrBlank()) range else "$range (${b.reason})"
+    }
+}
+
+@Composable
+private fun ConflictWarningBox(
+    roomNumber: String,
+    conflictingRes: List<ReservationDto>,
+    conflictingBlks: List<RoomBlockDto>
+) {
+    if (conflictingRes.isEmpty() && conflictingBlks.isEmpty()) return
+    val s = LocalStrings.current
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.errorContainer)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (conflictingRes.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Top) {
+                Text("⚠", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                Text(
+                    s.reservationConflictDetails(roomNumber, formatReservationConflictDetails(conflictingRes, s.locale)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+        }
+        if (conflictingBlks.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Top) {
+                Text("⚠", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                Text(
+                    s.blockConflictDetails(roomNumber, formatBlockConflictDetails(conflictingBlks, s.locale)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+        }
     }
 }
 
@@ -1983,11 +2058,15 @@ private fun NewReservationDialog(
         ?.sum()
     val adjustmentsSum = pendingAdjustments.sumOf { it.amount }
     val guestReady = selectedGuest != null || guestLastName.isNotBlank()
-    val conflict = remember(selectedRoom?.id, checkIn, checkOut, reservations, blocks) {
-        selectedRoom != null && checkIn.isNotBlank() && checkOut.isNotBlank() &&
-        (hasReservationConflict(reservations, selectedRoom!!.id, checkIn, checkOut) ||
-         hasBlockConflict(blocks, selectedRoom!!.id, checkIn, checkOut))
+    val conflictingRes = remember(selectedRoom?.id, checkIn, checkOut, reservations) {
+        if (selectedRoom == null || checkIn.isBlank() || checkOut.isBlank()) emptyList()
+        else conflictingReservations(reservations, selectedRoom!!.id, checkIn, checkOut)
     }
+    val conflictingBlks = remember(selectedRoom?.id, checkIn, checkOut, blocks) {
+        if (selectedRoom == null || checkIn.isBlank() || checkOut.isBlank()) emptyList()
+        else conflictingBlocks(blocks, selectedRoom!!.id, checkIn, checkOut)
+    }
+    val conflict = conflictingRes.isNotEmpty() || conflictingBlks.isNotEmpty()
     val valid = selectedRoom != null && guestReady &&
         checkIn.isNotBlank() && checkOut.isNotBlank() && adults.toDoubleOrNull() != null && !conflict
 
@@ -2035,22 +2114,7 @@ private fun NewReservationDialog(
                     checkInLabel = s.checkInLabel, checkIn = checkIn, onCheckInChange = { checkIn = it },
                     checkOutLabel = s.checkOutLabel, checkOut = checkOut, onCheckOutChange = { checkOut = it }
                 )
-                if (conflict) {
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.errorContainer)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("⚠", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer)
-                        Text(s.roomAlreadyReserved,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer)
-                    }
-                }
+                ConflictWarningBox(selectedRoom?.number ?: "", conflictingRes, conflictingBlks)
                 OutlinedTextField(adults, { adults = it }, label = { Text(s.adultsLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 HorizontalDivider()
                 PriceBreakdownSection(
@@ -2265,11 +2329,15 @@ private fun NewExternalReservationDialog(
         selectedRoom?.let { adults = it.maxGuests.toString() }
     }
 
-    val conflict = remember(selectedRoom?.id, checkIn, checkOut, reservations, blocks) {
-        selectedRoom != null && checkIn.isNotBlank() && checkOut.isNotBlank() &&
-        (hasReservationConflict(reservations, selectedRoom!!.id, checkIn, checkOut) ||
-         hasBlockConflict(blocks, selectedRoom!!.id, checkIn, checkOut))
+    val conflictingRes = remember(selectedRoom?.id, checkIn, checkOut, reservations) {
+        if (selectedRoom == null || checkIn.isBlank() || checkOut.isBlank()) emptyList()
+        else conflictingReservations(reservations, selectedRoom!!.id, checkIn, checkOut)
     }
+    val conflictingBlks = remember(selectedRoom?.id, checkIn, checkOut, blocks) {
+        if (selectedRoom == null || checkIn.isBlank() || checkOut.isBlank()) emptyList()
+        else conflictingBlocks(blocks, selectedRoom!!.id, checkIn, checkOut)
+    }
+    val conflict = conflictingRes.isNotEmpty() || conflictingBlks.isNotEmpty()
     val guestReady = selectedGuest != null || guestLastName.isNotBlank()
     val valid = selectedRoom != null && guestReady &&
         checkIn.isNotBlank() && checkOut.isNotBlank() && adults.toDoubleOrNull() != null && !conflict
@@ -2328,21 +2396,7 @@ private fun NewExternalReservationDialog(
                     checkInLabel = s.checkInLabel, checkIn = checkIn, onCheckInChange = { checkIn = it },
                     checkOutLabel = s.checkOutLabel, checkOut = checkOut, onCheckOutChange = { checkOut = it }
                 )
-                if (conflict) {
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.errorContainer)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("⚠", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer)
-                        Text(s.roomAlreadyReserved, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer)
-                    }
-                }
+                ConflictWarningBox(selectedRoom?.number ?: "", conflictingRes, conflictingBlks)
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = adults, onValueChange = { adults = it },
@@ -2512,11 +2566,15 @@ private fun ReservationEditDialog(
     val effectiveTotal = computedTotal?.let { it + adjustmentsSum }
         ?: existing.totalAmount?.let { base -> (base - origAdjSum) + adjustmentsSum }
 
-    val conflict = remember(selectedRoom?.id, checkIn, checkOut, reservations, blocks) {
-        selectedRoom != null && checkIn.isNotBlank() && checkOut.isNotBlank() &&
-        (hasReservationConflict(reservations, selectedRoom!!.id, checkIn, checkOut, excludeId = existing.id) ||
-         hasBlockConflict(blocks, selectedRoom!!.id, checkIn, checkOut))
+    val conflictingRes = remember(selectedRoom?.id, checkIn, checkOut, reservations) {
+        if (selectedRoom == null || checkIn.isBlank() || checkOut.isBlank()) emptyList()
+        else conflictingReservations(reservations, selectedRoom!!.id, checkIn, checkOut, excludeId = existing.id)
     }
+    val conflictingBlks = remember(selectedRoom?.id, checkIn, checkOut, blocks) {
+        if (selectedRoom == null || checkIn.isBlank() || checkOut.isBlank()) emptyList()
+        else conflictingBlocks(blocks, selectedRoom!!.id, checkIn, checkOut)
+    }
+    val conflict = conflictingRes.isNotEmpty() || conflictingBlks.isNotEmpty()
     val guestReady = selectedGuest != null || guestLastName.isNotBlank()
     val valid = selectedRoom != null && guestReady &&
         checkIn.isNotBlank() && checkOut.isNotBlank() && adults.toDoubleOrNull() != null && !conflict
@@ -2579,22 +2637,7 @@ private fun ReservationEditDialog(
                     adults = adults, onAdultsChange = { adults = it },
                     status = status, onStatusChange = { status = it }
                 )
-                if (conflict) {
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.errorContainer)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("⚠", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer)
-                        Text(s.roomAlreadyReserved,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer)
-                    }
-                }
+                ConflictWarningBox(selectedRoom?.number ?: "", conflictingRes, conflictingBlks)
                 if (isExternal) {
                     HorizontalDivider()
                     OutlinedTextField(
@@ -4571,16 +4614,17 @@ private fun BlockRoomDialog(
     var showRangePicker by remember { mutableStateOf(false) }
     val s = LocalStrings.current
 
-    val conflictingRooms = remember(blockAllRooms, selectedRoom, fromDate, toDate, reservations) {
+    val conflictsByRoom = remember(blockAllRooms, selectedRoom, fromDate, toDate, reservations) {
         val cin  = runCatching { LocalDate.parse(fromDate.trim()) }.getOrNull() ?: return@remember emptyList()
         val cout = runCatching { LocalDate.parse(toDate.trim()) }.getOrNull()  ?: return@remember emptyList()
         if (!cout.isAfter(cin)) return@remember emptyList()
         val toCheck = if (blockAllRooms) rooms else listOfNotNull(selectedRoom)
-        toCheck.filter { room ->
-            hasReservationConflict(reservations, room.id, fromDate, toDate)
+        toCheck.mapNotNull { room ->
+            val matches = conflictingReservations(reservations, room.id, fromDate, toDate)
+            if (matches.isEmpty()) null else room to matches
         }
     }
-    val hasConflict = conflictingRooms.isNotEmpty()
+    val hasConflict = conflictsByRoom.isNotEmpty()
     val datesOk     = fromDate.isNotBlank() && toDate.isNotBlank()
     val roomOk      = blockAllRooms || selectedRoom != null
     val valid       = roomOk && datesOk && !hasConflict && !isSubmitting
@@ -4671,7 +4715,9 @@ private fun BlockRoomDialog(
                         Text("⚠", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer)
                         Text(
-                            s.blockReservationConflict(conflictingRooms.joinToString { s.roomAbbr + " " + it.number }),
+                            s.blockReservationConflict(conflictsByRoom.joinToString("; ") { (room, matches) ->
+                                "${s.roomAbbr} ${room.number}: ${formatReservationConflictDetails(matches, s.locale)}"
+                            }),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )

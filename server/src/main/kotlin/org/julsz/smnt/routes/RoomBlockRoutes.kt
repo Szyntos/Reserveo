@@ -14,8 +14,8 @@ import org.julsz.smnt.auth.requireHotelManager
 import org.julsz.smnt.auth.requireReadScope
 import org.julsz.smnt.db.RoomBlocks
 import org.julsz.smnt.db.Rooms
-import org.julsz.smnt.db.hasBlockOverlap
-import org.julsz.smnt.db.hasReservationOverlap
+import org.julsz.smnt.db.blockOverlapDetails
+import org.julsz.smnt.db.reservationOverlapDetails
 import java.time.LocalDate
 
 fun Route.roomBlockRoutes() {
@@ -30,11 +30,20 @@ fun Route.roomBlockRoutes() {
         val hotelId = roomHotelId(req.roomId)
             ?: return@post call.respond(HttpStatusCode.BadRequest, "Invalid room id")
         if (!call.requireHotelManager(hotelId)) return@post
-        if (hasReservationOverlap(req.roomId, req.fromDate, req.toDate)) {
-            return@post call.respond(HttpStatusCode.Conflict, "Room has active reservations in the selected dates")
+        val roomNumber = transaction { Rooms.selectAll().where { Rooms.id eq req.roomId }.first()[Rooms.number] }
+        reservationOverlapDetails(req.roomId, req.fromDate, req.toDate)?.let { details ->
+            return@post call.respond(
+                HttpStatusCode.Conflict,
+                "Cannot block room $roomNumber for ${req.fromDate} -> ${req.toDate}: " +
+                    "active reservations for $details"
+            )
         }
-        if (hasBlockOverlap(req.roomId, req.fromDate, req.toDate)) {
-            return@post call.respond(HttpStatusCode.Conflict, "Room is already blocked for the selected dates")
+        blockOverlapDetails(req.roomId, req.fromDate, req.toDate)?.let { details ->
+            return@post call.respond(
+                HttpStatusCode.Conflict,
+                "Cannot block room $roomNumber for ${req.fromDate} -> ${req.toDate}: " +
+                    "already blocked for $details"
+            )
         }
         call.respond(HttpStatusCode.Created, createRoomBlock(req))
     }

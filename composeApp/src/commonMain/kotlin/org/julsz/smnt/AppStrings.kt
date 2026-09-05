@@ -261,7 +261,8 @@ interface AppStrings {
     fun editReservationTitle(id: Int): String
     val checkInLabel: String
     val checkOutLabel: String
-    val roomAlreadyReserved: String
+    fun reservationConflictDetails(roomNumber: String, details: String): String
+    fun blockConflictDetails(roomNumber: String, details: String): String
     val requiresDownPayment: String
     val downPaymentAmountLabel: String
     val plnPerPersonPerNight: String
@@ -783,7 +784,10 @@ object EnglishStrings : AppStrings {
     override fun editReservationTitle(id: Int) = "Edit Reservation #$id"
     override val checkInLabel = "Check-in *"
     override val checkOutLabel = "Check-out *"
-    override val roomAlreadyReserved = "Room already reserved for these dates"
+    override fun reservationConflictDetails(roomNumber: String, details: String) =
+        "Cannot book this room (Room $roomNumber) — overlaps with: $details"
+    override fun blockConflictDetails(roomNumber: String, details: String) =
+        "Cannot book this room (Room $roomNumber) — it is blocked: $details"
     override val requiresDownPayment = "Requires down payment"
     override val downPaymentAmountLabel = "Down payment amount (PLN)"
     override val plnPerPersonPerNight = "PLN / person / night"
@@ -1308,7 +1312,10 @@ object PolishStrings : AppStrings {
     override fun editReservationTitle(id: Int) = "Edytuj rezerwację #$id"
     override val checkInLabel = "Zameldowanie *"
     override val checkOutLabel = "Wymeldowanie *"
-    override val roomAlreadyReserved = "Pokój jest już zajęty w tych datach"
+    override fun reservationConflictDetails(roomNumber: String, details: String) =
+        "Nie można zarezerwować tego pokoju (Pokój nr $roomNumber) — koliduje z: $details"
+    override fun blockConflictDetails(roomNumber: String, details: String) =
+        "Nie można zarezerwować tego pokoju (Pokój nr $roomNumber) — jest zablokowany: $details"
     override val requiresDownPayment = "Wymagany zadatek"
     override val downPaymentAmountLabel = "Kwota zadatku (PLN)"
     override val plnPerPersonPerNight = "PLN / osoba / noc"

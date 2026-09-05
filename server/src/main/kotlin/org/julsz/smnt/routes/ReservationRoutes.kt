@@ -24,8 +24,8 @@ import org.julsz.smnt.db.ReservationPriceAdjustments
 import org.julsz.smnt.db.ReservationPriceSegments
 import org.julsz.smnt.db.Reservations
 import org.julsz.smnt.db.Rooms
-import org.julsz.smnt.db.hasBlockOverlap
-import org.julsz.smnt.db.hasReservationOverlap
+import org.julsz.smnt.db.blockOverlapDetails
+import org.julsz.smnt.db.reservationOverlapDetails
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -40,11 +40,20 @@ fun Route.reservationRoutes() {
     post("/reservations") {
         val req = call.receive<CreateReservationRequest>()
         if (!call.requireHotelManager(req.hotelId)) return@post
-        if (hasReservationOverlap(req.roomId, req.checkInDate, req.checkOutDate)) {
-            return@post call.respond(HttpStatusCode.Conflict, "Room already booked for the selected dates")
+        val roomNumber = roomNumber(req.roomId)
+        reservationOverlapDetails(req.roomId, req.checkInDate, req.checkOutDate)?.let { details ->
+            return@post call.respond(
+                HttpStatusCode.Conflict,
+                "Cannot book room $roomNumber for ${req.checkInDate} -> ${req.checkOutDate}: " +
+                    "already reserved for $details"
+            )
         }
-        if (hasBlockOverlap(req.roomId, req.checkInDate, req.checkOutDate)) {
-            return@post call.respond(HttpStatusCode.Conflict, "Room is blocked for the selected dates")
+        blockOverlapDetails(req.roomId, req.checkInDate, req.checkOutDate)?.let { details ->
+            return@post call.respond(
+                HttpStatusCode.Conflict,
+                "Cannot book room $roomNumber for ${req.checkInDate} -> ${req.checkOutDate}: " +
+                    "room is blocked for $details"
+            )
         }
         call.respond(HttpStatusCode.Created, createReservation(req))
     }
@@ -56,11 +65,20 @@ fun Route.reservationRoutes() {
             ?: return@put call.respond(HttpStatusCode.NotFound)
         if (!call.requireHotelManager(hotelId)) return@put
         val req = call.receive<UpdateReservationRequest>()
-        if (hasReservationOverlap(req.roomId, req.checkInDate, req.checkOutDate, excludeId = id)) {
-            return@put call.respond(HttpStatusCode.Conflict, "Room already booked for the selected dates")
+        val roomNumber = roomNumber(req.roomId)
+        reservationOverlapDetails(req.roomId, req.checkInDate, req.checkOutDate, excludeId = id)?.let { details ->
+            return@put call.respond(
+                HttpStatusCode.Conflict,
+                "Cannot move to room $roomNumber for ${req.checkInDate} -> ${req.checkOutDate}: " +
+                    "already reserved for $details"
+            )
         }
-        if (hasBlockOverlap(req.roomId, req.checkInDate, req.checkOutDate)) {
-            return@put call.respond(HttpStatusCode.Conflict, "Room is blocked for the selected dates")
+        blockOverlapDetails(req.roomId, req.checkInDate, req.checkOutDate)?.let { details ->
+            return@put call.respond(
+                HttpStatusCode.Conflict,
+                "Cannot move to room $roomNumber for ${req.checkInDate} -> ${req.checkOutDate}: " +
+                    "room is blocked for $details"
+            )
         }
         call.respond(updateReservation(id, req))
     }
@@ -110,6 +128,10 @@ fun Route.reservationRoutes() {
 
 private fun reservationHotelId(reservationId: Int): Int? = transaction {
     Reservations.selectAll().where { Reservations.id eq reservationId }.firstOrNull()?.get(Reservations.hotelId)
+}
+
+private fun roomNumber(roomId: Int): String = transaction {
+    Rooms.selectAll().where { Rooms.id eq roomId }.firstOrNull()?.get(Rooms.number) ?: "?"
 }
 
 // ─── Queries ──────────────────────────────────────────────────────────────────
