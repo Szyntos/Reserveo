@@ -284,6 +284,11 @@ interface AppStrings {
     val scaleCenter: String
     val scaleMonth: String
     val scaleYear: String
+    val scaleContinuous: String
+    val viewAvailability: String
+    val availabilityFree: String
+    val availabilityLegendTitle: String
+    val availabilityNightsTaken: String
     val today: String
     val widthLabel: String
     val heightLabel: String
@@ -805,6 +810,11 @@ object EnglishStrings : AppStrings {
     override val scaleCenter = "Center"
     override val scaleMonth = "Month"
     override val scaleYear = "Year"
+    override val scaleContinuous = "Continuous"
+    override val viewAvailability = "Availability"
+    override val availabilityFree = "Free"
+    override val availabilityLegendTitle = "Legend:"
+    override val availabilityNightsTaken = "nights taken"
     override val today = "Today"
     override val widthLabel = "Width:"
     override val heightLabel = "Height:"
@@ -1333,6 +1343,11 @@ object PolishStrings : AppStrings {
     override val scaleCenter = "Środek"
     override val scaleMonth = "Miesiąc"
     override val scaleYear = "Rok"
+    override val scaleContinuous = "Ciągły"
+    override val viewAvailability = "Dostępność"
+    override val availabilityFree = "Wolny"
+    override val availabilityLegendTitle = "Legenda:"
+    override val availabilityNightsTaken = "nocy zajętych"
     override val today = "Dziś"
     override val widthLabel = "Szer.:"
     override val heightLabel = "Wys.:"

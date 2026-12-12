@@ -43,7 +43,7 @@ import java.time.Month
 import java.time.format.TextStyle
 import kotlin.math.roundToInt
 
-private enum class AppScreen { Dashboard, Reservations, Statistics, Payouts, Config, Invoices, Settings }
+private enum class AppScreen { Dashboard, Reservations, Availability, Statistics, Payouts, Config, Invoices, Settings }
 
 private enum class StatBucket { Week, Month, Quarter }
 
@@ -280,6 +280,15 @@ fun MainApp(
                             compact         = isCompactHeight,
                             onOpenSidebar   = { sidebarOpen = !sidebarOpen }
                         )
+                        AppScreen.Availability -> ReservationsCalendarPage(
+                            client, selectedHotel, centerDays, noShowAfterDays, autoCheckOutAfterDays,
+                            onCreateInvoice  = { res -> invoiceForReservation = res; currentScreen = AppScreen.Invoices },
+                            onViewInvoice    = { currentScreen = AppScreen.Invoices },
+                            readOnly         = !canManageReservations,
+                            compact          = isCompactHeight,
+                            onOpenSidebar    = { sidebarOpen = !sidebarOpen },
+                            availabilityOnly = true
+                        )
                         AppScreen.Statistics   -> StatisticsPage(client = client, hotel = selectedHotel)
                         AppScreen.Payouts      -> ChannelPayoutsPage(client = client, hotel = selectedHotel, canEdit = canManageReservations)
                         AppScreen.Config       -> if (isHotelAdmin) ConfigPage(client, selectedHotel)
@@ -424,6 +433,7 @@ private fun AppSidebar(
                 val label = when (screen) {
                     AppScreen.Dashboard    -> s.navDashboard
                     AppScreen.Reservations -> s.navReservations
+                    AppScreen.Availability -> s.viewAvailability
                     AppScreen.Statistics   -> s.statsTitle
                     AppScreen.Payouts      -> s.navPayouts
                     AppScreen.Config       -> s.navConfig

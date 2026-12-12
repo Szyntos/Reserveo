@@ -2,6 +2,7 @@
 
 package org.julsz.smnt
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +16,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -41,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -90,8 +96,26 @@ private val RESERVATION_STATUSES = listOf(
 // Teal, distinct from the pale-yellow "pending" status highlight it sits next to.
 private val HOLIDAY_COLOR = Color(0xFF80CBC4)
 
-private enum class ResView { Calendar, Timeline }
-private enum class TimelineScale { Center, Month, Year }
+private enum class ResView { Calendar, Timeline, Availability }
+private enum class TimelineScale { Continuous, Center, Month, Year }
+
+// A request to scroll ("teleport") the active view to a date. `seq` makes repeated
+// requests for the same date distinct, and lets a freshly composed view skip a stale one.
+private data class JumpRequest(val date: LocalDate, val seq: Int)
+
+// Continuous timeline: a fixed-size sliding window of days. When the scroll nears an
+// edge the window slides by CONT_CHUNK days and the scroll offset is shifted by the same
+// amount, so the total width never changes and the view doesn't jump.
+private const val CONT_WINDOW = 540
+private const val CONT_BACK   = 180   // days before the anchor date when (re)anchoring
+private const val CONT_CHUNK  = 120
+private const val CONT_MARGIN = 60
+
+private val BLOCK_COLOR = Color(0xFF607D8B)
+
+private fun monthName(month: Int, locale: Locale): String =
+    Month.of(month).getDisplayName(java.time.format.TextStyle.FULL_STANDALONE, locale)
+        .replaceFirstChar { it.titlecase(locale) }
 private enum class DragMode { Reservation, External, Block }
 
 private fun GuestDto.fullName(): String =
@@ -138,7 +162,9 @@ fun ReservationsCalendarPage(
     onViewInvoice: ((InvoiceDto) -> Unit)? = null,
     readOnly: Boolean = false,
     compact: Boolean = false,
-    onOpenSidebar: () -> Unit = {}
+    onOpenSidebar: () -> Unit = {},
+    // Standalone "Dostępność" pane: shows only the availability grid, no view toggle.
+    availabilityOnly: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
 
@@ -155,8 +181,12 @@ fun ReservationsCalendarPage(
     val snackbar = LocalSnackbar.current
     var displayYear    by remember { mutableStateOf(LocalDate.now().year) }
     var displayMonth   by remember { mutableStateOf(LocalDate.now().monthValue) }
-    var currentView    by remember { mutableStateOf(ResView.Timeline) }
-    var timelineScale  by remember { mutableStateOf(TimelineScale.Center) }
+    var currentView    by remember { mutableStateOf(if (availabilityOnly) ResView.Availability else ResView.Timeline) }
+    var timelineScale  by remember { mutableStateOf(TimelineScale.Continuous) }
+    var jumpRequest    by remember { mutableStateOf<JumpRequest?>(null) }
+    fun requestJump(date: LocalDate) {
+        jumpRequest = JumpRequest(date, (jumpRequest?.seq ?: 0) + 1)
+    }
     var showNewDialog         by remember { mutableStateOf(false) }
     var showNewExternalDialog by remember { mutableStateOf(false) }
     var showBlockDialog       by remember { mutableStateOf(false) }
@@ -249,7 +279,7 @@ fun ReservationsCalendarPage(
     LaunchedEffect(hotel.hotelId) { loadData() }
     // Compact (landscape phone) mode only has room for the timeline's own corner controls —
     // the month calendar view has no such slot, so force Timeline while compact.
-    LaunchedEffect(compact) { if (compact) currentView = ResView.Timeline }
+    LaunchedEffect(compact) { if (compact && !availabilityOnly) currentView = ResView.Timeline }
 
     val settledChannelResIds = remember(reservations, channelPayouts, payoutOverrides) {
         settledChannelReservationIds(reservations, channelPayouts, payoutOverrides)
@@ -257,30 +287,62 @@ fun ReservationsCalendarPage(
 
     Column(Modifier.fillMaxSize()) {
         // ── Header ────────────────────────────────────────────────────────────
-        val showNav = !(currentView == ResView.Timeline && timelineScale == TimelineScale.Center)
+        val isTimeline   = currentView == ResView.Timeline
+        val isContinuous = isTimeline && timelineScale == TimelineScale.Continuous
+        val showNav = !(isTimeline && timelineScale == TimelineScale.Center)
+        // Calendar view and the Year timeline step by year; everything else by month.
+        val stepsByYear = currentView == ResView.Calendar || (isTimeline && timelineScale == TimelineScale.Year)
+        // Views where picking a month scrolls to it rather than replacing what's shown.
+        val monthJumps = currentView == ResView.Calendar ||
+            (isTimeline && timelineScale in setOf(TimelineScale.Continuous, TimelineScale.Year))
         val periodLabel = when {
             currentView == ResView.Calendar -> "$displayYear"
+            !isTimeline -> "${Month.of(displayMonth).getDisplayName(java.time.format.TextStyle.SHORT, s.locale)} $displayYear"
             timelineScale == TimelineScale.Center -> "±${centerDays}d"
             timelineScale == TimelineScale.Year -> "$displayYear"
             else -> "${Month.of(displayMonth).getDisplayName(java.time.format.TextStyle.SHORT, s.locale)} $displayYear"
         }
         val navBack: () -> Unit = {
             when {
-                currentView == ResView.Calendar || timelineScale == TimelineScale.Year -> displayYear--
+                stepsByYear -> displayYear--
                 displayMonth == 1 -> { displayMonth = 12; displayYear-- }
                 else -> displayMonth--
             }
+            if (isContinuous) requestJump(LocalDate.of(displayYear, displayMonth, 1))
         }
         val navForward: () -> Unit = {
             when {
-                currentView == ResView.Calendar || timelineScale == TimelineScale.Year -> displayYear++
+                stepsByYear -> displayYear++
                 displayMonth == 12 -> { displayMonth = 1; displayYear++ }
                 else -> displayMonth++
+            }
+            if (isContinuous) requestJump(LocalDate.of(displayYear, displayMonth, 1))
+        }
+        val selectMonth: (Int) -> Unit = { m ->
+            displayMonth = m
+            if (monthJumps) requestJump(LocalDate.of(displayYear, m, 1))
+        }
+        val selectYear: (Int) -> Unit = { y ->
+            displayYear = y
+            if (isContinuous || currentView == ResView.Calendar) requestJump(LocalDate.of(y, displayMonth, 1))
+        }
+        // Month + year pickers ("teleport"); the ±N days scale has nothing to pick.
+        val periodControl: @Composable () -> Unit = {
+            if (!showNav) {
+                Text(periodLabel, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            } else {
+                PeriodPicker(
+                    year = displayYear, month = displayMonth,
+                    onMonthSelected = selectMonth, onYearSelected = selectYear
+                )
             }
         }
         val viewToggle: @Composable () -> Unit = {
             Row(Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                listOf(ResView.Calendar to s.viewCalendar, ResView.Timeline to s.viewTimeline).forEach { (view, label) ->
+                listOf(
+                    ResView.Calendar     to s.viewCalendar,
+                    ResView.Timeline     to s.viewTimeline
+                ).forEach { (view, label) ->
                     val sel = currentView == view
                     Box(
                         Modifier
@@ -298,7 +360,8 @@ fun ReservationsCalendarPage(
         }
         // Compact (landscape phone): the whole header is replaced by corner buttons
         // drawn inside ReservationsTimelineView's own grid — see `compact` below.
-        if (!compact) BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        // The availability pane has no timeline corner controls, so it keeps its header.
+        if (!compact || availabilityOnly) BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
             val isNarrow = maxWidth < 560.dp
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 // Row 1: title + view toggle (+ nav on wide)
@@ -308,7 +371,8 @@ fun ReservationsCalendarPage(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text(s.reservationsTitle, style = MaterialTheme.typography.headlineSmall,
+                        Text(if (availabilityOnly) s.viewAvailability else s.reservationsTitle,
+                            style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold)
                         Text("${hotel.hotelName} · ${reservations.size} ${s.totalLabel}",
                             style = MaterialTheme.typography.bodySmall,
@@ -318,7 +382,7 @@ fun ReservationsCalendarPage(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        viewToggle()
+                        if (!availabilityOnly) viewToggle()
                         if (!isNarrow) {
                             Spacer(Modifier.width(4.dp))
                             if (showNav) {
@@ -326,8 +390,7 @@ fun ReservationsCalendarPage(
                                     Text("◀", style = MaterialTheme.typography.labelLarge)
                                 }
                             }
-                            Text(periodLabel, style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold)
+                            periodControl()
                             if (showNav) {
                                 IconButton(onClick = navForward, Modifier.size(32.dp)) {
                                     Text("▶", style = MaterialTheme.typography.labelLarge)
@@ -347,8 +410,7 @@ fun ReservationsCalendarPage(
                                 Text("◀", style = MaterialTheme.typography.labelLarge)
                             }
                         }
-                        Text(periodLabel, style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold)
+                        periodControl()
                         if (showNav) {
                             IconButton(onClick = navForward, Modifier.size(32.dp)) {
                                 Text("▶", style = MaterialTheme.typography.labelLarge)
@@ -415,6 +477,15 @@ fun ReservationsCalendarPage(
                 when (currentView) {
                 ResView.Calendar -> {
                 val calendarLazyState = rememberLazyListState()
+                // Month picker → scroll to that month (one item per month). A request made
+                // before this view was composed is stale and ignored.
+                var handledJumpSeq by remember { mutableStateOf(jumpRequest?.seq ?: 0) }
+                LaunchedEffect(jumpRequest) {
+                    val req = jumpRequest ?: return@LaunchedEffect
+                    if (req.seq == handledJumpSeq) return@LaunchedEffect
+                    handledJumpSeq = req.seq
+                    calendarLazyState.scrollToItem(req.date.monthValue - 1)
+                }
                 LazyColumn(
                     state = calendarLazyState,
                     contentPadding = PaddingValues(bottom = 24.dp, end = 12.dp)
@@ -450,6 +521,11 @@ fun ReservationsCalendarPage(
                     scale            = timelineScale,
                     onScaleChange    = { timelineScale = it },
                     centerDays       = centerDays,
+                    jumpRequest      = jumpRequest,
+                    onVisibleMonthChange = { y, m ->
+                        if (displayYear != y) displayYear = y
+                        if (displayMonth != m) displayMonth = m
+                    },
                     onEditRequest    = { optionRes = it },
                     onBlockClick     = { if (!readOnly) editBlock = it else blockAction() },
                     dragMode         = dragMode,
@@ -505,6 +581,23 @@ fun ReservationsCalendarPage(
                             prefillCheckIn  = cin.toString()
                             prefillCheckOut = cout.toString()
                             showNewExternalDialog = true
+                        }
+                    }
+                )
+                ResView.Availability -> RoomAvailabilityView(
+                    rooms        = rooms.sortedWith(compareBy({ it.number.toIntOrNull() ?: Int.MAX_VALUE }, { it.number })),
+                    reservations = reservations,
+                    blocks       = roomBlocks,
+                    year         = displayYear,
+                    month        = displayMonth,
+                    onResClick   = { optionRes = it },
+                    onBlockClick = { if (!readOnly) editBlock = it else blockAction() },
+                    onFreeDayClick = { room, day ->
+                        if (readOnly) { blockAction() } else {
+                            prefillRoom     = room
+                            prefillCheckIn  = day.toString()
+                            prefillCheckOut = day.plusDays(1).toString()
+                            showNewDialog   = true
                         }
                     }
                 )
@@ -816,6 +909,302 @@ fun ReservationsCalendarPage(
                         } catch (e: Exception) { snackbar.showSnackbar(s.friendlyError(e)) }
                     }
                 }
+            )
+        }
+    }
+}
+
+// ─── Month / year picker ──────────────────────────────────────────────────────
+
+@Composable
+private fun PeriodPicker(
+    year: Int,
+    month: Int,
+    onMonthSelected: (Int) -> Unit,
+    onYearSelected: (Int) -> Unit
+) {
+    val s = LocalStrings.current
+    var monthOpen by remember { mutableStateOf(false) }
+    var yearOpen  by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box {
+            TextButton(onClick = { monthOpen = true },
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                Text("${monthName(month, s.locale)} ▾", style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            }
+            DropdownMenu(expanded = monthOpen, onDismissRequest = { monthOpen = false }) {
+                (1..12).forEach { m ->
+                    DropdownMenuItem(
+                        text = { Text(monthName(m, s.locale),
+                            fontWeight = if (m == month) FontWeight.Bold else FontWeight.Normal) },
+                        onClick = { monthOpen = false; onMonthSelected(m) }
+                    )
+                }
+            }
+        }
+        Box {
+            TextButton(onClick = { yearOpen = true },
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                Text("$year ▾", style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            }
+            DropdownMenu(expanded = yearOpen, onDismissRequest = { yearOpen = false }) {
+                val thisYear = LocalDate.now().year
+                (((thisYear - 5)..(thisYear + 5)).toSet() + year).sorted().forEach { y ->
+                    DropdownMenuItem(
+                        text = { Text("$y", fontWeight = if (y == year) FontWeight.Bold else FontWeight.Normal) },
+                        onClick = { yearOpen = false; onYearSelected(y) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ─── Availability ("Dostępność") ──────────────────────────────────────────────
+
+private sealed class DayOccupant {
+    data class Res(val res: ReservationDto) : DayOccupant()
+    data class Block(val block: RoomBlockDto) : DayOccupant()
+}
+
+private val AVAILABILITY_STATUSES = listOf("pending", "confirmed", "checked_in", "checked_out")
+
+/** One small month calendar per room; each day is coloured by what occupies that night. */
+@Composable
+private fun RoomAvailabilityView(
+    rooms: List<RoomDto>,
+    reservations: List<ReservationDto>,
+    blocks: List<RoomBlockDto>,
+    year: Int,
+    month: Int,
+    onResClick: (ReservationDto) -> Unit,
+    onBlockClick: (RoomBlockDto) -> Unit,
+    onFreeDayClick: (RoomDto, LocalDate) -> Unit
+) {
+    val s = LocalStrings.current
+    val weeks      = remember(year, month) { buildResWeeks(year, month) }
+    val monthStart = LocalDate.of(year, month, 1)
+    val monthEnd   = monthStart.with(TemporalAdjusters.lastDayOfMonth())
+
+    // roomId → night → occupant. A night d is taken when checkIn <= d < checkOut (same for
+    // blocks: toDate is exclusive). Cancelled / no-show stays don't hold the room.
+    val occupancy: Map<Int, Map<LocalDate, DayOccupant>> = remember(reservations, blocks, year, month) {
+        val byRoom = mutableMapOf<Int, MutableMap<LocalDate, DayOccupant>>()
+        fun fill(roomId: Int, from: LocalDate, toExclusive: LocalDate, occ: DayOccupant) {
+            var d = maxOf(from, monthStart)
+            val last = minOf(toExclusive.minusDays(1), monthEnd)
+            val map = byRoom.getOrPut(roomId) { mutableMapOf() }
+            while (!d.isAfter(last)) { map.putIfAbsent(d, occ); d = d.plusDays(1) }
+        }
+        reservations.filter { it.status !in setOf("cancelled", "no_show") }.forEach { r ->
+            val ci = runCatching { LocalDate.parse(r.checkInDate) }.getOrNull() ?: return@forEach
+            val co = runCatching { LocalDate.parse(r.checkOutDate) }.getOrNull() ?: return@forEach
+            fill(r.roomId, ci, co, DayOccupant.Res(r))
+        }
+        blocks.forEach { b ->
+            val from = runCatching { LocalDate.parse(b.fromDate) }.getOrNull() ?: return@forEach
+            val to   = runCatching { LocalDate.parse(b.toDate) }.getOrNull() ?: return@forEach
+            fill(b.roomId, from, to, DayOccupant.Block(b))
+        }
+        byRoom
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        // Legend
+        FlowRow(
+            Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(s.availabilityLegendTitle, style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterVertically))
+            AvailabilityLegendChip(s.availabilityFree, Color.Transparent, MaterialTheme.colorScheme.onSurface, bordered = true)
+            AVAILABILITY_STATUSES.forEach { st ->
+                val (bg, fg) = STATUS_PALETTE.getValue(st)
+                AvailabilityLegendChip(s.statusName(st), bg, fg)
+            }
+            AvailabilityLegendChip(s.blocked, BLOCK_COLOR, Color.White)
+        }
+
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            val gridState = rememberLazyGridState()
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(250.dp),
+                state = gridState,
+                contentPadding = PaddingValues(end = 12.dp, bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(rooms, key = { it.id }) { room ->
+                    RoomAvailabilityCard(
+                        room = room,
+                        weeks = weeks,
+                        nights = occupancy[room.id] ?: emptyMap(),
+                        daysInMonth = monthEnd.dayOfMonth,
+                        onResClick = onResClick,
+                        onBlockClick = onBlockClick,
+                        onFreeDayClick = { onFreeDayClick(room, it) }
+                    )
+                }
+            }
+            AppVerticalScrollbar(state = gridState, modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+        }
+    }
+}
+
+@Composable
+private fun AvailabilityLegendChip(label: String, bg: Color, fg: Color, bordered: Boolean = false) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(bg)
+            .then(if (bordered) Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp))
+                  else Modifier)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = fg)
+    }
+}
+
+@Composable
+private fun RoomAvailabilityCard(
+    room: RoomDto,
+    weeks: List<List<RCalDay>>,
+    nights: Map<LocalDate, DayOccupant>,
+    daysInMonth: Int,
+    onResClick: (ReservationDto) -> Unit,
+    onBlockClick: (RoomBlockDto) -> Unit,
+    onFreeDayClick: (LocalDate) -> Unit
+) {
+    val s = LocalStrings.current
+    val today = LocalDate.now()
+    val takenNights = nights.values.count { it is DayOccupant.Res }
+    val outline = MaterialTheme.colorScheme.outlineVariant
+
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, outline),
+        color = MaterialTheme.colorScheme.surface
+    ) {
+        Column(Modifier.padding(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${s.roomAbbr} ${room.number}", style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                Text("$takenNights/$daysInMonth ${s.availabilityNightsTaken}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(room.typeName, style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth()) {
+                s.dowLabels.forEach { d ->
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        Text(d, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            weeks.forEach { week ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 1.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    week.forEach { cal ->
+                        Box(Modifier.weight(1f).aspectRatio(1f)) {
+                            if (cal.inMonth) {
+                                AvailabilityDayCell(
+                                    date = cal.date,
+                                    occupant = nights[cal.date],
+                                    isToday = cal.date == today,
+                                    onResClick = onResClick,
+                                    onBlockClick = onBlockClick,
+                                    onFreeDayClick = onFreeDayClick
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AvailabilityDayCell(
+    date: LocalDate,
+    occupant: DayOccupant?,
+    isToday: Boolean,
+    onResClick: (ReservationDto) -> Unit,
+    onBlockClick: (RoomBlockDto) -> Unit,
+    onFreeDayClick: (LocalDate) -> Unit
+) {
+    val s = LocalStrings.current
+    val (bg, fg) = when (occupant) {
+        is DayOccupant.Res   -> STATUS_PALETTE[occupant.res.status] ?: (Color(0xFFE0E0E0) to Color(0xFF424242))
+        is DayOccupant.Block -> BLOCK_COLOR to Color.White
+        null                 -> Color.Transparent to MaterialTheme.colorScheme.onSurface
+    }
+    // First night of a stay/block gets a bar on its left edge, so back-to-back
+    // stays with the same status stay distinguishable.
+    val isStart = when (occupant) {
+        is DayOccupant.Res   -> occupant.res.checkInDate == date.toString()
+        is DayOccupant.Block -> occupant.block.fromDate == date.toString()
+        null                 -> false
+    }
+    val isWeekend = date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY
+    val shape = RoundedCornerShape(4.dp)
+    val borderColor = when {
+        isToday          -> MaterialTheme.colorScheme.primary
+        occupant == null -> MaterialTheme.colorScheme.outlineVariant
+        else             -> Color.Transparent
+    }
+
+    AppTooltipArea(
+        tooltip = {
+            val text = when (occupant) {
+                is DayOccupant.Res   -> "${occupant.res.guestName} · ${s.statusName(occupant.res.status)}\n" +
+                                        "${occupant.res.checkInDate} → ${occupant.res.checkOutDate}"
+                is DayOccupant.Block -> "${occupant.block.reason?.takeIf { it.isNotBlank() } ?: s.blocked}\n" +
+                                        "${occupant.block.fromDate} → ${occupant.block.toDate}"
+                null                 -> null
+            }
+            if (text != null) {
+                Surface(shape = RoundedCornerShape(4.dp), shadowElevation = 8.dp,
+                    color = MaterialTheme.colorScheme.inverseSurface) {
+                    Text(text, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.inverseOnSurface,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                }
+            }
+        }
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .background(bg)
+                .border(if (isToday) 2.dp else 1.dp, borderColor, shape)
+                .drawBehind {
+                    if (isStart) drawRect(fg.copy(alpha = 0.6f), size = Size(3.dp.toPx(), size.height))
+                }
+                .clickable {
+                    when (occupant) {
+                        is DayOccupant.Res   -> onResClick(occupant.res)
+                        is DayOccupant.Block -> onBlockClick(occupant.block)
+                        null                 -> onFreeDayClick(date)
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                date.dayOfMonth.toString(),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                color = if (occupant == null && isWeekend) MaterialTheme.colorScheme.error.copy(alpha = 0.75f) else fg
             )
         }
     }
@@ -3031,6 +3420,8 @@ private fun ReservationsTimelineView(
     scale: TimelineScale,
     onScaleChange: (TimelineScale) -> Unit,
     centerDays: Int,
+    jumpRequest: JumpRequest? = null,
+    onVisibleMonthChange: (year: Int, month: Int) -> Unit = { _, _ -> },
     onEditRequest: (ReservationDto) -> Unit,
     onBlockClick: (RoomBlockDto) -> Unit,
     dragMode: DragMode = DragMode.Reservation,
@@ -3074,9 +3465,17 @@ private fun ReservationsTimelineView(
     val DAY_W        = with(density) { dayWidthPx.dp.roundToPx().toDp() }
     val today        = LocalDate.now()
 
+    // Continuous scale: first day of the sliding window (window length is CONT_WINDOW).
+    var contStart by remember { mutableStateOf(today.minusDays(CONT_BACK.toLong())) }
+    // year/month only shape the Month and Year scales; keying on them otherwise would
+    // rebuild the day list every time the continuous view reports a new visible month.
+    val periodYear  = if (scale == TimelineScale.Month || scale == TimelineScale.Year) year else 0
+    val periodMonth = if (scale == TimelineScale.Month) month else 0
+
     // All days in view
-    val days: List<LocalDate> = remember(year, month, scale, centerDays) {
+    val days: List<LocalDate> = remember(periodYear, periodMonth, scale, centerDays, contStart) {
         when (scale) {
+            TimelineScale.Continuous -> (0 until CONT_WINDOW).map { contStart.plusDays(it.toLong()) }
             TimelineScale.Month -> {
                 val n = LocalDate.of(year, month, 1).lengthOfMonth()
                 (1..n).map { LocalDate.of(year, month, it) }
@@ -3099,8 +3498,22 @@ private fun ReservationsTimelineView(
         }
     }
     // Month label segments — shown for Year and Center scales
-    val monthSegments: List<Pair<String, Int>> = remember(year, month, scale, centerDays, s.locale) {
+    val monthSegments: List<Pair<String, Int>> = remember(periodYear, scale, centerDays, contStart, s.locale) {
         when (scale) {
+            TimelineScale.Continuous -> {
+                // Same as Center, but with the year — the range spans several.
+                val end = contStart.plusDays((CONT_WINDOW - 1).toLong())
+                val segments = mutableListOf<Pair<String, Int>>()
+                var d = contStart
+                while (!d.isAfter(end)) {
+                    val monthEnd   = d.with(TemporalAdjusters.lastDayOfMonth())
+                    val clampedEnd = if (monthEnd.isAfter(end)) end else monthEnd
+                    val count      = ChronoUnit.DAYS.between(d, clampedEnd).toInt() + 1
+                    segments += "${Month.of(d.monthValue).getDisplayName(java.time.format.TextStyle.SHORT, s.locale)} ${d.year}" to count
+                    d = clampedEnd.plusDays(1)
+                }
+                segments
+            }
             TimelineScale.Year -> buildList {
                 add(Month.DECEMBER.getDisplayName(java.time.format.TextStyle.SHORT, s.locale) to LocalDate.of(year - 1, 12, 1).lengthOfMonth())
                 (1..12).forEach { m -> add(Month.of(m).getDisplayName(java.time.format.TextStyle.SHORT, s.locale) to LocalDate.of(year, m, 1).lengthOfMonth()) }
@@ -3187,15 +3600,69 @@ private fun ReservationsTimelineView(
     val vScroll      = rememberScrollState()
     val divColor     = MaterialTheme.colorScheme.outlineVariant
 
-    // Scroll to today when scale or period changes
-    LaunchedEffect(scale, year, month, centerDays) {
+    // Scrolls so `date` is centred (or at the left edge). On the continuous scale a date
+    // outside (or too close to the edge of) the window re-anchors the window around it first.
+    suspend fun scrollToDate(date: LocalDate, center: Boolean, animate: Boolean) {
         val dayPx = with(density) { dayWidthPx.dp.roundToPx() }
-        if (!today.isBefore(dateStart) && !today.isAfter(dateEnd)) {
-            val dayOffset = ChronoUnit.DAYS.between(dateStart, today).toInt()
-            val centered  = (dayOffset * dayPx - viewportWidthPx / 2 + dayPx / 2).coerceAtLeast(0)
-            hScroll.scrollTo(centered)
-        } else {
-            hScroll.scrollTo(0)
+        var start = dateStart
+        var end   = dateEnd
+        var anim  = animate
+        if (scale == TimelineScale.Continuous) {
+            start = contStart
+            end   = contStart.plusDays((CONT_WINDOW - 1).toLong())
+            if (date.isBefore(start.plusDays(CONT_MARGIN.toLong())) ||
+                date.isAfter(end.minusDays(CONT_MARGIN.toLong()))) {
+                start = date.minusDays(CONT_BACK.toLong())
+                end   = start.plusDays((CONT_WINDOW - 1).toLong())
+                contStart = start   // same width, so the offset below is valid right away
+                anim = false
+            }
+        }
+        if (date.isBefore(start) || date.isAfter(end)) { hScroll.scrollTo(0); return }
+        val dayOffset = ChronoUnit.DAYS.between(start, date).toInt()
+        val target = (if (center) dayOffset * dayPx - viewportWidthPx / 2 + dayPx / 2
+                      else dayOffset * dayPx).coerceAtLeast(0)
+        if (anim) hScroll.animateScrollTo(target) else hScroll.scrollTo(target)
+    }
+
+    // Scroll to today when scale or period changes (the continuous scale tracks its own
+    // position, so the month it reports back must not trigger this).
+    LaunchedEffect(scale, periodYear, periodMonth, centerDays) {
+        scrollToDate(today, center = true, animate = false)
+    }
+
+    // Month/year picker requests. A request made before this view was composed is stale.
+    var handledJumpSeq by remember { mutableStateOf(jumpRequest?.seq ?: 0) }
+    LaunchedEffect(jumpRequest) {
+        val req = jumpRequest ?: return@LaunchedEffect
+        if (req.seq == handledJumpSeq) return@LaunchedEffect
+        handledJumpSeq = req.seq
+        if (scale == TimelineScale.Continuous || scale == TimelineScale.Year)
+            scrollToDate(req.date, center = false, animate = false)
+    }
+
+    // Continuous scale: slide the window near either edge and report the visible month.
+    val latestOnVisibleMonthChange = rememberUpdatedState(onVisibleMonthChange)
+    LaunchedEffect(scale, dayWidthPx) {
+        if (scale != TimelineScale.Continuous) return@LaunchedEffect
+        val dayPx = with(density) { dayWidthPx.dp.roundToPx() }.coerceAtLeast(1)
+        snapshotFlow { hScroll.value to hScroll.maxValue }.collect { (v, max) ->
+            // Month of the day just inside the left edge — matches where a jump puts the 1st.
+            val leftDate = contStart.plusDays(((v + dayPx * 2) / dayPx).toLong())
+            latestOnVisibleMonthChange.value(leftDate.year, leftDate.monthValue)
+
+            if (max <= 0 || max == Int.MAX_VALUE || dragState != null) return@collect
+            val marginPx = CONT_MARGIN * dayPx
+            val chunkPx  = CONT_CHUNK * dayPx
+            // The window needs room for both margins plus a chunk, or it would oscillate.
+            if (max < 2 * marginPx + chunkPx) return@collect
+            if (v > max - marginPx) {
+                contStart = contStart.plusDays(CONT_CHUNK.toLong())
+                hScroll.dispatchRawDelta(-chunkPx.toFloat())
+            } else if (v < marginPx) {
+                contStart = contStart.minusDays(CONT_CHUNK.toLong())
+                hScroll.dispatchRawDelta(chunkPx.toFloat())
+            }
         }
     }
 
@@ -3219,14 +3686,7 @@ private fun ReservationsTimelineView(
                         .clip(RoundedCornerShape(6.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .clickable {
-                            scope.launch {
-                                val dayPx = with(density) { dayWidthPx.dp.roundToPx() }
-                                if (!today.isBefore(dateStart) && !today.isAfter(dateEnd)) {
-                                    val dayOffset = ChronoUnit.DAYS.between(dateStart, today).toInt()
-                                    val centered  = (dayOffset * dayPx - viewportWidthPx / 2 + dayPx / 2).coerceAtLeast(0)
-                                    hScroll.animateScrollTo(centered)
-                                }
-                            }
+                            scope.launch { scrollToDate(today, center = true, animate = true) }
                         }
                         .padding(horizontal = 10.dp, vertical = if (compact) 2.dp else 5.dp)
                 ) {
@@ -3313,7 +3773,7 @@ private fun ReservationsTimelineView(
                 ) {
                     // Scale pill
                     Row(Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                        listOf(TimelineScale.Center to s.scaleCenter, TimelineScale.Month to s.scaleMonth, TimelineScale.Year to s.scaleYear).forEach { (sc, label) ->
+                        listOf(TimelineScale.Continuous to s.scaleContinuous, TimelineScale.Center to s.scaleCenter, TimelineScale.Month to s.scaleMonth, TimelineScale.Year to s.scaleYear).forEach { (sc, label) ->
                             val sel = scale == sc
                             Box(
                                 Modifier
@@ -3455,14 +3915,7 @@ private fun ReservationsTimelineView(
                                 HorizontalDivider()
                                 DropdownMenuItem(text = { Text(s.today) }, onClick = {
                                     compactMenuExpanded = false
-                                    scope.launch {
-                                        val dayPx = with(density) { dayWidthPx.dp.roundToPx() }
-                                        if (!today.isBefore(dateStart) && !today.isAfter(dateEnd)) {
-                                            val dayOffset = ChronoUnit.DAYS.between(dateStart, today).toInt()
-                                            val centered  = (dayOffset * dayPx - viewportWidthPx / 2 + dayPx / 2).coerceAtLeast(0)
-                                            hScroll.animateScrollTo(centered)
-                                        }
-                                    }
+                                    scope.launch { scrollToDate(today, center = true, animate = true) }
                                 })
                                 DropdownMenuItem(
                                     text = { Text(if (showCancelled) s.hideCancelled else s.showCancelled) },
@@ -3489,7 +3942,7 @@ private fun ReservationsTimelineView(
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         // Scale pill
                                         Row(Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                                            listOf(TimelineScale.Center to s.scaleCenter, TimelineScale.Month to s.scaleMonth, TimelineScale.Year to s.scaleYear).forEach { (sc, label) ->
+                                            listOf(TimelineScale.Continuous to s.scaleContinuous, TimelineScale.Center to s.scaleCenter, TimelineScale.Month to s.scaleMonth, TimelineScale.Year to s.scaleYear).forEach { (sc, label) ->
                                                 val sel = scale == sc
                                                 Box(
                                                     Modifier
@@ -3813,6 +4266,9 @@ private fun ReservationsTimelineView(
                 ) {
                     val latestReservations = rememberUpdatedState(reservations)
                     val latestBlocks = rememberUpdatedState(blocks)
+                    // The continuous scale slides its window without changing days.size, so the
+                    // drag handler below (keyed on size) must read the current list, not a captured one.
+                    val latestDays = rememberUpdatedState(days)
                     Column(Modifier.width(totalWidth)) {
                         rooms.forEach { room ->
                             val isExpanded = expandedRoomId == room.id
@@ -3924,8 +4380,8 @@ private fun ReservationsTimelineView(
                                                 dragState?.let { ds ->
                                                     val s        = minOf(ds.startIdx, ds.endIdx)
                                                     val e        = maxOf(ds.startIdx, ds.endIdx)
-                                                    val checkIn  = days[s]
-                                                    val checkOut = days[e].plusDays(1)
+                                                    val checkIn  = latestDays.value[s]
+                                                    val checkOut = latestDays.value[e].plusDays(1)
                                                     val curRes   = latestReservations.value
                                                     val curBlks  = latestBlocks.value
                                                     when (dragMode) {
